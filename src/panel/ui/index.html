@@ -1,0 +1,2728 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b16">
+<title>星枢 · 记忆面板</title>
+<style>
+:root{
+  --bg:#070b16; --bg-2:#0b1224; --panel:#101a30; --panel-2:#0d1528; --panel-3:#131f3a;
+  --line:rgba(148,170,255,.14); --line-strong:rgba(148,170,255,.28);
+  --text:#e9eefb; --muted:#94a3c7; --faint:#65759a;
+  --accent:#7d8dff; --accent-2:#59d6ff;
+  --t0:#f6c453; --t1:#a78bfa; --t2:#5fd5f7; --t3:#7fe0b9;
+  --ok:#4ade80; --warn:#ffb86b; --danger:#ff6b81;
+  --radius:14px; --nav-h:60px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  min-height:100vh; color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:14px; line-height:1.55;
+  background:
+    radial-gradient(1100px 620px at 12% -12%, rgba(88,106,255,.20), transparent 60%),
+    radial-gradient(900px 560px at 108% 6%, rgba(80,205,255,.10), transparent 55%),
+    radial-gradient(700px 500px at 50% 120%, rgba(120,80,255,.08), transparent 60%),
+    var(--bg);
+  background-attachment:fixed;
+  -webkit-font-smoothing:antialiased;
+}
+.hidden{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent-2);text-decoration:none}
+h1,h2,h3,h4{margin:0;font-weight:650;letter-spacing:.01em}
+h1{font-size:22px;line-height:1.3}
+h2{font-size:16px}
+h3{font-size:15px}
+p{margin:0}
+code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menlo,monospace}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.eyebrow{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent-2);opacity:.85;margin-bottom:2px}
+.error-text{color:var(--danger)}
+
+/* ---------- chrome ---------- */
+.topbar{
+  position:sticky; top:0; z-index:30; max-width:1180px; margin:0 auto; padding:14px 22px 10px;
+  display:flex; align-items:center; gap:18px;
+  background:linear-gradient(180deg, rgba(7,11,22,.95) 0%, rgba(7,11,22,.78) 70%, rgba(7,11,22,0) 100%);
+  backdrop-filter:blur(10px);
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0;flex:0 0 auto}
+.brand-mark{
+  width:36px;height:36px;border-radius:12px;display:grid;place-items:center;font-size:18px;color:#fff;
+  background:linear-gradient(135deg,#6f7dff,#43c7ff 60%,#8b6cff);
+  box-shadow:0 6px 22px rgba(96,120,255,.45), inset 0 0 0 1px rgba(255,255,255,.25);
+}
+.brand-name{font-size:16px;font-weight:700;letter-spacing:.12em}
+.brand-sub{font-size:9px;letter-spacing:.28em;color:var(--muted)}
+.top-tabs{display:flex;gap:2px;flex:1 1 auto;justify-content:center;min-width:0}
+.tab{
+  display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:10px;color:var(--muted);
+  text-decoration:none;font-size:13px;white-space:nowrap;border:1px solid transparent;transition:.15s;
+}
+.tab:hover{color:var(--text);background:rgba(255,255,255,.04)}
+.tab.active{color:#fff;background:linear-gradient(135deg, rgba(125,141,255,.26), rgba(89,214,255,.14));border-color:rgba(125,141,255,.4);box-shadow:0 0 20px rgba(100,120,255,.15)}
+.tab-icon{font-size:14px;opacity:.9}
+.head-stats{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.mode-toggle{
+  flex:0 0 auto;padding:5px 10px;border-radius:999px;border:1px solid var(--line-strong);
+  background:rgba(125,141,255,.12);color:var(--text);font-size:11.5px;cursor:pointer;white-space:nowrap;
+}
+.mode-toggle:hover{border-color:var(--accent);background:rgba(125,141,255,.2)}
+.chip{
+  display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--muted);white-space:nowrap;
+}
+.chip.soft{background:rgba(255,255,255,.035)}
+.chip.pending{color:#ffd9a3;border-color:rgba(255,184,107,.45);background:rgba(255,184,107,.10)}
+.chip.warn{color:#ffd9a3;border-color:rgba(255,184,107,.5);background:rgba(255,184,107,.12)}
+.chip.lock{color:#f6c453;border-color:rgba(246,196,83,.4);background:rgba(246,196,83,.10)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint);display:inline-block}
+.dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(74,222,128,.7)}
+.dot.off{background:var(--danger)}
+.shell{max-width:1180px;margin:0 auto;padding:6px 22px 80px}
+.bottom-tabs{display:none}
+
+/* ---------- generic ---------- */
+.view-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 14px}
+.view-head .sub{color:var(--muted);font-size:12.5px;margin-top:2px}
+.head-actions{display:flex;gap:8px;flex-wrap:wrap}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:7px 13px;border-radius:10px;border:1px solid var(--line-strong);
+  background:rgba(255,255,255,.045);color:var(--text);font-size:13px;transition:.15s;white-space:nowrap;
+}
+.btn:hover:not(:disabled){background:rgba(255,255,255,.09);border-color:rgba(148,170,255,.45)}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:8px}
+.btn.primary{
+  background:linear-gradient(135deg, rgba(125,141,255,.95), rgba(80,170,255,.85));border-color:transparent;color:#fff;
+  box-shadow:0 4px 18px rgba(100,120,255,.35);
+}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08);background:linear-gradient(135deg, rgba(125,141,255,.95), rgba(80,170,255,.85))}
+.btn.ghost{background:transparent;border-color:var(--line)}
+.btn.danger{color:#ffd2d9;border-color:rgba(255,107,129,.45);background:rgba(255,107,129,.10)}
+.btn.danger:hover:not(:disabled){background:rgba(255,107,129,.18);border-color:rgba(255,107,129,.7)}
+.linklike{background:none;border:none;padding:0;color:var(--text);font-weight:600;text-align:left;cursor:pointer}
+.linklike:hover{color:var(--accent-2);text-decoration:underline}
+.icon-btn{background:transparent;border:1px solid var(--line);border-radius:9px;width:30px;height:30px;display:grid;place-items:center;color:var(--muted)}
+.icon-btn:hover{color:var(--text);border-color:var(--line-strong)}
+
+input,select,textarea{
+  width:100%;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:rgba(7,12,24,.72);
+  color:var(--text);outline:none;transition:.15s;
+}
+input:focus,select:focus,textarea:focus{border-color:rgba(125,141,255,.6);box-shadow:0 0 0 3px rgba(125,141,255,.14)}
+select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 14px) 55%,calc(100% - 9px) 55%;background-size:5px 5px,5px 5px;background-repeat:no-repeat;padding-right:26px}
+textarea{resize:vertical;min-height:70px;line-height:1.55}
+input[type=checkbox]{width:auto;padding:0;accent-color:var(--accent);vertical-align:middle}
+input[type=number]{max-width:120px}
+label{font-size:12.5px;color:var(--muted)}
+.field{display:flex;flex-direction:column;gap:5px}
+.field > span{font-size:12px;color:var(--muted)}
+.checkfield{display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.025);cursor:pointer}
+.checkfield input{margin-top:2px;flex:0 0 auto}
+.checkfield b{display:block;color:var(--text);font-weight:600;font-size:13px}
+.checkfield small{display:block;color:var(--muted);font-size:11.5px;line-height:1.5}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.toolbar .grow{flex:1 1 200px;min-width:140px;width:auto}
+.toolbar select{width:auto;min-width:104px}
+.map-meta{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;font-size:12px}
+.timebar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:0 0 10px;padding:9px 11px;border:1px solid var(--line);border-radius:12px;background:rgba(12,20,38,.55)}
+.timebar .time-title{font-size:11.5px;color:var(--muted);letter-spacing:.08em}
+.timebar input[type="date"]{width:auto;min-width:136px}
+.timebar input[type="range"]{flex:1 1 220px;min-width:150px;accent-color:var(--accent-2)}
+.timebar .time-label{min-width:96px;text-align:center;font-size:11.5px;color:var(--warn,#ffd9a3)}
+.legend{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:11.5px}
+.legend span{display:inline-flex;align-items:center;gap:4px}
+.legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.muted-card,.empty{
+  border:1px dashed var(--line-strong);border-radius:var(--radius);padding:34px 20px;text-align:center;color:var(--muted);
+  background:rgba(13,21,40,.45);font-size:13px;line-height:1.8;
+}
+.loading{display:flex;align-items:center;gap:9px;color:var(--muted);padding:26px;justify-content:center;font-size:13px}
+.spinner{width:15px;height:15px;border-radius:50%;border:2px solid rgba(148,170,255,.25);border-top-color:var(--accent-2);animation:spin .8s linear infinite;display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}
+.card{border:1px solid var(--line);border-radius:var(--radius);background:linear-gradient(180deg, rgba(18,29,52,.9), rgba(12,20,38,.9));box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.list{display:flex;flex-direction:column;gap:10px}
+.section{margin:18px 0}
+.section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:9px}
+.empty-hint{font-size:12px;color:var(--muted);margin-top:8px}
+.json-details summary{cursor:pointer;color:var(--muted);font-size:12px;margin-top:6px}
+.badge{
+  display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;font-size:10.5px;letter-spacing:.03em;
+  border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--muted);vertical-align:middle;white-space:nowrap;
+}
+.badge.mem-redline{color:#0e1330;background:var(--t0);border-color:transparent;font-weight:700}
+.badge.mem-persistent{color:#160f33;background:var(--t1);border-color:transparent;font-weight:700}
+.badge.mem-normal{color:#c8d6ef;background:rgba(148,170,255,.10);border-color:var(--line)}
+.badge.status-active{color:#b9f6cf;background:rgba(74,222,128,.10);border-color:rgba(74,222,128,.35)}
+.badge.status-candidate{color:#c8dcff;background:rgba(125,141,255,.12);border-color:rgba(125,141,255,.35)}
+.badge.status-stale{color:#ffe0b8;background:rgba(255,184,107,.12);border-color:rgba(255,184,107,.4)}
+.badge.status-archived{color:#bcc7dd;background:rgba(148,163,199,.10);border-color:rgba(148,163,199,.32)}
+.badge.status-tombstoned{color:#ffc4cf;background:rgba(255,107,129,.12);border-color:rgba(255,107,129,.4)}
+.badge.kind{color:#dbd4ff;background:rgba(167,139,250,.12);border-color:rgba(167,139,250,.4)}
+.tag{font-size:11px;color:#b9d7ff;background:rgba(89,214,255,.07);border:1px solid rgba(89,214,255,.22);border-radius:6px;padding:0 6px}
+
+/* ---------- star map ---------- */
+.map-wrap{position:relative;border:1px solid var(--line);border-radius:18px;background:linear-gradient(180deg, rgba(10,17,34,.82), rgba(6,10,22,.9));overflow:hidden;box-shadow:inset 0 0 80px rgba(60,80,220,.08), 0 12px 44px rgba(0,0,0,.3)}
+.starmap{display:block;width:100%;height:auto;user-select:none}
+.ring{fill:none;stroke:rgba(148,170,255,.13);stroke-width:1;stroke-dasharray:2 5}
+.ring-label{fill:rgba(148,170,255,.55);font-size:11px;letter-spacing:.12em;font-weight:600}
+.core-star{fill:#fff;font-size:18px;opacity:.9;filter:drop-shadow(0 0 8px rgba(150,170,255,.9))}
+.link-line{stroke:rgba(148,170,255,.24);stroke-width:1}
+.link-line.supersede{stroke:rgba(246,196,83,.35);stroke-dasharray:3 3}
+.star-node{cursor:pointer;outline:none}
+.star-node .core{fill:#101a35;stroke:var(--c);stroke-width:1.6;transition:stroke-width .15s,filter .15s}
+.star-node.status-active .core{fill:var(--c)}
+.star-node.status-candidate .core{fill:#111c3a;stroke-dasharray:2.5 2.5}
+.star-node.status-stale .core{fill:#111c3a;stroke-dasharray:5 3}
+.star-node.mem-redline .core{stroke-width:2}
+.star-node.mem-redline.status-active .core{fill:var(--t0)}
+.star-node.mem-redline.status-candidate .core{fill:#3a2f12}
+.star-node.status-archived{opacity:.38}
+.star-node.status-tombstoned{opacity:.2}
+.star-node:hover .core,.star-node:focus .core{stroke-width:3;filter:drop-shadow(0 0 6px var(--c))}
+.star-node:hover .star-label,.star-node:focus .star-label{opacity:1}
+.star-label{fill:#dbe5f8;font-size:10.5px;pointer-events:none;paint-order:stroke;stroke:rgba(6,10,22,.9);stroke-width:3px;stroke-linejoin:round}
+.star-node .lock-dot{fill:#fff;stroke:rgba(6,10,22,.7);stroke-width:1}
+.halo{opacity:.18;filter:blur(.5px)}
+
+/* ---------- galaxy canvas ---------- */
+.galaxy-stage{position:relative;width:100%;background:#04060f;overflow:hidden}
+.galaxy-canvas{display:block;width:100%;height:100%;touch-action:none}
+.galaxy-hint{position:absolute;top:12px;left:14px;z-index:2;font-size:11px;color:rgba(196,215,248,.56);letter-spacing:.03em;pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+.galaxy-zoom{position:absolute;top:10px;right:12px;z-index:3;display:flex;flex-direction:column;gap:4px;align-items:center;padding:5px;border-radius:11px;background:rgba(10,16,32,.72);border:1px solid rgba(160,190,240,.2);backdrop-filter:blur(6px)}
+.galaxy-zoom button{width:30px;height:30px;padding:0;border-radius:7px;border:1px solid rgba(160,190,240,.22);background:rgba(20,32,60,.9);color:#dce8ff;font-size:16px;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.galaxy-zoom button:hover{background:rgba(40,60,110,.95)}
+.galaxy-zoom button:active{transform:scale(.94)}
+.galaxy-zoom-level{font-size:10px;color:rgba(196,215,248,.78);font-variant-numeric:tabular-nums;min-width:34px;text-align:center}
+.galaxy-card{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:46px 18px 16px;background:linear-gradient(180deg,rgba(4,8,18,0) 0%,rgba(4,8,18,.72) 42%,rgba(4,8,18,.96) 100%);pointer-events:none}
+.galaxy-card-inner{max-width:760px;margin:0 auto;pointer-events:auto}
+.galaxy-card-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:rgba(196,215,248,.62);margin-bottom:4px}
+.galaxy-card-title{display:block;text-align:left;font-size:18px;line-height:1.35;font-weight:650;color:#f2f6ff;margin:0 0 4px;border:0;background:transparent;padding:0;font-family:inherit;cursor:pointer}
+.galaxy-card-title:hover{color:#fff;text-decoration:underline}
+.galaxy-card-text{margin:0;color:rgba(210,224,250,.78);font-size:13px;line-height:1.55;text-shadow:0 1px 6px rgba(0,0,0,.6)}
+.galaxy-card-tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.galaxy-card-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+.galaxy-empty{max-width:760px;margin:0 auto;color:rgba(214,228,252,.85);font-size:13px;text-align:center;line-height:1.6;padding:8px 0}
+
+/* ---------- memory list ---------- */
+.mem-card{display:flex;gap:12px;padding:12px 14px;align-items:flex-start}
+.mem-card.st-archived,.mem-card.st-tombstoned{opacity:.62}
+.mem-body{min-width:0;flex:1 1 auto}
+.mem-head{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-bottom:3px}
+.mem-title{font-size:14.5px;line-height:1.4}
+.mem-snippet{color:#c5d1e9;font-size:12.5px;line-height:1.6;overflow-wrap:anywhere}
+.chips-line{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:7px}
+.mem-side{flex:0 0 auto}
+
+/* ---------- drawer / modal ---------- */
+.layer{position:fixed;inset:0;z-index:70}
+.layer .overlay{position:absolute;inset:0;background:rgba(3,6,14,.66);backdrop-filter:blur(2px)}
+.drawer-card{
+  position:absolute;top:0;right:0;height:100%;width:min(590px,100%);
+  background:linear-gradient(180deg,#0d1730,#081020);border-left:1px solid var(--line-strong);
+  box-shadow:-24px 0 70px rgba(0,0,0,.5);display:flex;flex-direction:column;animation:slidein .2s ease-out;
+}
+@keyframes slidein{from{transform:translateX(24px);opacity:.4}to{transform:none;opacity:1}}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.drawer-body{padding:16px;overflow-y:auto;flex:1 1 auto;-webkit-overflow-scrolling:touch}
+.drawer-title{font-size:19px;line-height:1.35;margin:2px 0 8px;overflow-wrap:anywhere}
+.drawer-content{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;padding:12px 13px;font-size:13.5px;line-height:1.75;color:#e2eafb}
+.drawer-badges{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.meta-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:7px;margin:12px 0}
+.meta-cell{border:1px solid var(--line);border-radius:9px;padding:6px 9px;background:rgba(255,255,255,.025)}
+.meta-cell .k{font-size:10.5px;color:var(--faint);letter-spacing:.05em}
+.meta-cell .v{font-size:12.5px;color:var(--text);overflow-wrap:anywhere}
+.drawer-section{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.drawer-section h4{font-size:12.5px;color:var(--muted);letter-spacing:.05em;margin-bottom:8px}
+.action-grid{display:flex;gap:7px;flex-wrap:wrap}
+.revise-form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.lineage-list{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.lineage-node{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:12px;color:var(--text)}
+.lineage-node.current{border-color:rgba(125,141,255,.6);background:rgba(125,141,255,.12)}
+.lineage-node:hover{border-color:var(--line-strong)}
+.edge{font-size:12px;color:var(--muted);margin-bottom:4px}
+.event-mini{border-left:2px solid var(--line-strong);padding:3px 0 3px 9px;margin-bottom:8px;font-size:12px;color:var(--muted)}
+.event-mini b{color:var(--text);font-weight:600}
+.modal-card{
+  position:relative;margin:7vh auto 0;width:min(700px,calc(100% - 28px));max-height:86vh;overflow-y:auto;
+  background:linear-gradient(180deg,#0f1a33,#0a1224);border:1px solid var(--line-strong);border-radius:16px;
+  box-shadow:0 24px 80px rgba(0,0,0,.55);animation:slidein .18s ease-out;
+}
+.modal-card.wide{width:min(920px,calc(100% - 28px))}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:#0f1a33;z-index:2;border-radius:16px 16px 0 0}
+.modal-body{padding:15px 16px 18px}
+.modal-form{display:flex;flex-direction:column;gap:10px}
+.form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.form-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+.ledger-content{white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:10px;padding:11px;font-size:12px;line-height:1.7;max-height:46vh;overflow:auto;margin:0 0 12px}
+
+/* ---------- review / proposals ---------- */
+.prop-card{padding:13px 15px}
+.prop-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.prop-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.prop-reason{color:#dbe4f7;font-size:13px;margin:4px 0 9px;overflow-wrap:anywhere}
+.prop-meta{font-size:12px;color:var(--muted);margin-bottom:9px;display:flex;gap:9px;flex-wrap:wrap}
+.preview{border:1px solid rgba(125,141,255,.3);background:rgba(125,141,255,.07);border-radius:11px;padding:10px 12px;margin-bottom:9px}
+.preview h4{font-size:14px;margin:3px 0 4px}
+.preview p{font-size:12.5px;color:#cdd8ef;white-space:pre-wrap;overflow-wrap:anywhere}
+.mini-mem{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:6px;background:rgba(255,255,255,.02)}
+.mini-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:2px}
+.mini-content{font-size:12px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere;max-height:130px;overflow:auto}
+.prop-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.decided{font-size:11.5px;color:var(--faint)}
+.details-more{margin-top:8px;font-size:12px;color:var(--muted)}
+.details-more summary{cursor:pointer}
+
+/* ---------- almanac ---------- */
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:9px}
+.stat-card{border:1px solid var(--line);border-radius:11px;padding:9px 11px;background:rgba(255,255,255,.025)}
+.stat-card .k{font-size:10.5px;color:var(--faint);letter-spacing:.06em;text-transform:uppercase}
+.stat-card .v{font-size:14px;font-weight:600;margin-top:1px;overflow-wrap:anywhere}
+.stat-card .v.good{color:var(--ok)} .stat-card .v.warnv{color:var(--warn)} .stat-card .v.badv{color:var(--danger)}
+.control-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.change-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;background:rgba(13,21,40,.65)}
+.change-head{display:flex;justify-content:space-between;gap:9px;align-items:center;flex-wrap:wrap}
+.change-head label{display:flex;gap:7px;align-items:center;color:var(--text);font-size:13px}
+.change-desc{font-size:12.5px;color:#cdd8ef;margin:5px 0 4px;overflow-wrap:anywhere}
+.change-meta{font-size:11.5px;color:var(--muted);display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.change-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:5px}
+.snap-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-top:7px}
+.snap-grid pre{margin:3px 0 0;padding:8px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.22);font-size:11px;overflow:auto;max-height:220px;color:#b9c8e8}
+.ledger-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:9px}
+.ledger-card{display:flex;flex-direction:column;gap:3px;padding:10px 12px;border-radius:11px;border:1px solid var(--line);background:rgba(255,255,255,.025);text-align:left;color:var(--text);width:100%}
+.ledger-card:hover{border-color:rgba(125,141,255,.45);background:rgba(125,141,255,.07)}
+.ledger-card .lname{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.ledger-card .lmeta{font-size:11px;color:var(--muted)}
+.ledger-card.theme .lname::before{content:"✎ ";color:var(--accent-2)}
+.ledger-card.scope .lname::before{content:"❖ ";color:var(--gold)}
+
+/* ---------- audit ---------- */
+.event-row{display:flex;gap:11px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:rgba(13,21,40,.55);margin-bottom:6px}
+.event-when{flex:0 0 88px;font-size:11px;color:var(--muted);font-family:ui-monospace,Consolas,monospace;padding-top:2px}
+.event-body{min-width:0;flex:1 1 auto}
+.event-top{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.event-summary{font-size:12px;color:#c8d4eb;margin-top:3px;overflow-wrap:anywhere}
+.event-row pre{margin:6px 0 0;padding:8px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.22);font-size:11px;overflow:auto;max-height:260px;color:#b9c8e8}
+.event-row .badge.type{color:#cfe3ff;background:rgba(89,214,255,.08);border-color:rgba(89,214,255,.28);font-family:ui-monospace,Consolas,monospace}
+
+/* ---------- settings ---------- */
+.settings-card{padding:14px 15px;margin-bottom:12px}
+.settings-card h2{margin-bottom:3px}
+.settings-card .hint{color:var(--muted);font-size:12px;margin:2px 0 10px}
+.form-grid + .form-grid{margin-top:10px}
+.checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px;margin-bottom:10px}
+.path-text{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:#c2d0ea;overflow-wrap:anywhere}
+.trust-list{display:flex;flex-direction:column;gap:6px;margin-bottom:9px}
+.trust-row{display:flex;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line);border-radius:9px;padding:6px 9px;background:rgba(255,255,255,.025)}
+.trust-row .path-text{min-width:0;flex:1 1 auto}
+.trust-add{display:flex;gap:8px;flex-wrap:wrap}
+.trust-add input{flex:1 1 220px;width:auto}
+.warn-list{margin:6px 0 0;padding-left:16px;color:#ffd9a3;font-size:12px}
+.note-box{border:1px solid rgba(255,184,107,.3);background:rgba(255,184,107,.06);border-radius:11px;padding:10px 12px;font-size:12px;color:#ffe0b8;line-height:1.75}
+.note-box code{font-size:11px}
+
+/* ---------- toast ---------- */
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);z-index:90;
+  padding:9px 16px;border-radius:12px;border:1px solid var(--line-strong);
+  background:rgba(14,23,44,.96);color:var(--text);font-size:13px;box-shadow:0 14px 40px rgba(0,0,0,.5);
+  opacity:0;pointer-events:none;transition:.22s;max-width:min(560px,calc(100% - 28px));text-align:center;
+}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.error{border-color:rgba(255,107,129,.55);color:#ffd4dc;background:rgba(45,14,24,.97)}
+.toast.warn{border-color:rgba(255,184,107,.5);color:#ffe0b8}
+.toast.success{border-color:rgba(74,222,128,.45);color:#c8f7da}
+
+/* ---------- responsive ---------- */
+@media (max-width: 720px){
+  .topbar{padding:10px 14px 8px;gap:10px}
+  .brand-sub{display:none}
+  .top-tabs{display:none}
+  .head-stats .chip:not(.pending){display:none}
+  .head-actions .btn{font-size:12.5px}
+  .shell{padding:4px 12px calc(var(--nav-h) + env(safe-area-inset-bottom) + 30px)}
+  body{padding-bottom:env(safe-area-inset-bottom)}
+  .bottom-tabs{
+    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:40;
+    padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:2px;
+    background:rgba(8,13,26,.95);border-top:1px solid var(--line);backdrop-filter:blur(14px);
+  }
+  .bottom-tabs .tab{
+    flex:1 1 0;display:flex;flex-direction:column;gap:1px;justify-content:center;align-items:center;
+    padding:5px 2px;border-radius:10px;font-size:10.5px;min-width:0;
+  }
+  .bottom-tabs .tab-icon{font-size:16px;line-height:1.2}
+  .tab-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+  h1{font-size:19px}
+  .view-head{margin:6px 0 10px}
+  .mem-card{flex-direction:column;padding:11px 12px;gap:6px}
+  .mem-side{align-self:flex-end}
+  .drawer-card{width:100%;border-left:none}
+  .modal-card{margin-top:4vh;max-height:90vh}
+  .toast{bottom:calc(var(--nav-h) + env(safe-area-inset-bottom) + 18px)}
+  .toolbar{gap:6px}
+  .toolbar .grow{flex-basis:100%}
+  .toolbar select{flex:1 1 30%}
+  .map-meta{font-size:11.5px}
+  .event-row{flex-direction:column;gap:3px}
+  .event-when{flex:none}
+}
+@media (prefers-reduced-motion: reduce){
+  *{animation-duration:.001s!important;transition-duration:.001s!important}
+}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true">✦</div>
+    <div>
+      <div class="brand-name">星枢</div>
+      <div class="brand-sub">XINGSHU · MEMORY</div>
+    </div>
+  </div>
+  <nav class="top-tabs" id="topTabs" aria-label="主导航"></nav>
+  <div class="head-stats" id="headStats"></div>
+</header>
+<main class="shell" id="view"></main>
+<nav class="bottom-tabs" id="bottomTabs" aria-label="移动端主导航"></nav>
+<div id="drawerRoot" class="layer hidden"></div>
+<div id="modalRoot" class="layer hidden"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // 把前端运行时错误直接显示在面板里，避免只说“报错”但看不到原因。
+  window.addEventListener('error', (e) => {
+    try {
+      const view = document.querySelector('#view');
+      if (!view) return;
+      const msg = e && e.message ? e.message : String(e || 'unknown');
+      view.insertAdjacentHTML('afterbegin', `<div class="callout bad">前端错误：${String(msg).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</div>`);
+    } catch { /* ignore */ }
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    try {
+      const view = document.querySelector('#view');
+      if (!view) return;
+      const msg = e && e.reason && e.reason.message ? e.reason.message : String(e && e.reason || 'unknown');
+      view.insertAdjacentHTML('afterbegin', `<div class="callout bad">异步错误：${String(msg).replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</div>`);
+    } catch { /* ignore */ }
+  });
+
+  /* ------------------------------------------------------------------ constants */
+  const TABS = [
+    { id: 'simple', icon: '⌂', label: '简明', simple: true },
+    { id: 'starmap', icon: '✶', label: '星图' },
+    { id: 'memories', icon: '≡', label: '星册', simple: true },
+    { id: 'review', icon: '✓', label: '候选', simple: true },
+    { id: 'almanac', icon: '↻', label: '星历' },
+    { id: 'audit', icon: '⌕', label: '审计' },
+    { id: 'settings', icon: '⚙︎', label: '星坊' },
+    { id: 'import', icon: '⇩', label: '导入' },
+    { id: 'guide', icon: '?', label: '指南' },
+  ];
+  // tier 分层已废弃：用 locked（红线）/ persistence（持久）/ 普通 三档表达。
+  const MEM_KINDS = [
+    { value: 'redline', label: '红线' },
+    { value: 'persistent', label: '持久' },
+    { value: 'normal', label: '普通' },
+  ];
+  const MEM_KIND_NAMES = { redline: '红线', persistent: '持久', normal: '普通' };
+  const MEM_KIND_COLORS = { redline: '#f6c453', persistent: '#a78bfa', normal: '#5fd5f7' };
+  function memKind(m) {
+    if (!m) return 'normal';
+    if (m.locked || m.meta?.redline) return 'redline';
+    if (m.persistence === 'persistent') return 'persistent';
+    return 'normal';
+  }
+  const DOMAINS = ['global', 'self', 'family', 'work', 'social', 'health', 'finance', 'reference', 'other'];
+  const DOMAIN_ZH = { global: '通用', self: '自我', family: '家庭', work: '工作', social: '社交', health: '健康', finance: '财务', reference: '资料', other: '未分类' };
+  const SUBJECTS = ['user', 'assistant', 'project', 'third_party', 'world', 'unknown'];
+  const SUBJECT_ZH = { user: '用户', assistant: '助手', project: '项目', third_party: '第三方', world: '世界', unknown: '未标注' };
+  function memSubject(m) {
+    return (m && (m.subject || m.meta?.subject)) || (m && (m.tags || []).map(String).find((t) => t.startsWith('关于:')) || '').slice(3) || 'user';
+  }
+  function subjectOptions(current) { return selectOptions(SUBJECTS.map((s) => ({ value: s, label: SUBJECT_ZH[s] || s })), current, null); }
+  function memDomain(m) {
+    return (m && m.meta && m.meta.domain) || (m && (m.tags || []).map(String).find((t) => t.startsWith('域:')) || '').slice(2) || 'other';
+  }
+  function domainOptions(current, allLabel = '全部记忆域') { return selectOptions(DOMAINS.map((d) => ({ value: d, label: DOMAIN_ZH[d] || d })), current, allLabel); }
+  const STATUS_ZH = {
+    active: '生效', candidate: '候选', stale: '待复核', archived: '归档', tombstoned: '墓碑',
+    applied: '已应用',
+    rolled_back: '已回滚', skipped: '已跳过', paused: '已暂停', fused: '已熔断',
+  };
+  const EVOLUTION_STATUS_ZH = {
+    applied: '已应用', rolled_back: '已回滚', rejected: '已拒绝', skipped: '已跳过',
+    merged: '已合并',
+  };
+  const KINDS = {
+    merge: '合并', stale: '待复核', archive: '归档', verify: '验证', promotion: '晋升',
+    conflict: '冲突', evolution: '进化草案', derive: '派生',
+  };
+  const ACTION_ZH = {
+    confirm: '确认强化', activate: '激活', archive: '归档', restore: '恢复', stale: '标记待复核',
+    lock: '锁定', unlock: '解锁', tombstone: '墓碑化', revise: '修订',
+  };
+  const TUNING_KEYS = [
+    ['decay.staleR', '待复核阈值 R', 0.05, 0.01, ''],
+    ['decay.useBonusWindowDays', '使用奖励窗口（天）', 1, 1, ''],
+    ['decay.useBonusMaxMultiplier', '使用奖励倍率上限', 0.05, 0.01, ''],
+    ['dream.mergeSimilarity', '星梦合并阈值', 0.05, 0.01, ''],
+  ];
+
+  const UI_MODE_KEY = 'xingshu.ui.simple';
+  function loadUiSimple() {
+    try {
+      const v = localStorage.getItem(UI_MODE_KEY);
+      return v === null ? true : v === '1';
+    } catch { return true; }
+  }
+  const initialSimple = loadUiSimple();
+  function visibleTabs() { return state.simple ? TABS.filter((t) => t.simple) : TABS; }
+  function modeToggleHtml() {
+    return `<button type="button" class="mode-toggle" id="uiModeBtn" title="切换简洁 / 完整界面">${state.simple ? '完整模式' : '简洁模式'}</button>`;
+  }
+  function toggleUiMode() {
+    state.simple = !state.simple;
+    try { localStorage.setItem(UI_MODE_KEY, state.simple ? '1' : '0'); } catch { /* ignore */ }
+    const tabs = visibleTabs();
+    const target = tabs.some((t) => t.id === state.tab) ? state.tab : tabs[0].id;
+    if (location.hash.replace(/^#\/?/, '') === target) route();
+    else location.hash = '#/' + target;
+  }
+
+  /* ------------------------------------------------------------------ state */
+  const state = {
+    simple: initialSimple,
+    tab: initialSimple ? 'simple' : 'starmap',
+    status: null,
+    statusError: null,
+    panelConfig: null,
+    seq: 0,
+    mapMemories: [],
+    mapSelected: '',
+    mapStop: null,
+    mapDate: '',
+    mapPlaying: false,
+    mapPlayTimer: null,
+    mapView: { x: 0, y: 0, k: 1 },
+    mapFilters: { query: '', kind: '', status: '', scope: '', domain: '' },
+    listFilters: { query: '', kind: '', status: '', scope: '', domain: '' },
+    reviewStatus: 'pending',
+    auditEvents: [],
+    auditFilters: { type: '', scope: '', query: '' },
+  };
+
+  /* ------------------------------------------------------------------ helpers */
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  function esc(v) {
+    return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+  function truncate(s, n) {
+    const str = String(s === undefined || s === null ? '' : s);
+    return str.length > n ? str.slice(0, n - 1) + '…' : str;
+  }
+  function fmtNum(n) {
+    const x = Number(n);
+    return Number.isFinite(x) ? x.toFixed(2) : '—';
+  }
+  function shortId(id) { return String(id || '').slice(0, 8); }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function fmtTime(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function fmtShort(ts) {
+    if (!ts) return '—';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts);
+    return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function mapDayOf(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function mapMemoryDay(m) {
+    return mapDayOf((m && (m.updatedAt || m.createdAt)) || '');
+  }
+  function mapDateList(memories) {
+    const set = new Set();
+    for (const m of (Array.isArray(memories) ? memories : [])) {
+      const day = mapMemoryDay(m);
+      if (day) set.add(day);
+    }
+    return [...set].sort();
+  }
+  function statusZh(s) { return STATUS_ZH[s] || EVOLUTION_STATUS_ZH[s] || s || '—'; }
+
+  let toastTimer = null;
+  function toast(message, kind = 'info') {
+    const el = $('#toast');
+    if (!el) return;
+    el.textContent = String(message);
+    el.className = 'toast show ' + kind;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = 'toast ' + kind; }, 3200);
+  }
+
+  async function api(path, opts = {}) {
+    const { method = 'GET', body } = opts;
+    let payload;
+    const headers = { 'accept': 'application/json' };
+    if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+      payload = typeof body === 'string' ? body : JSON.stringify(body);
+    }
+    let res;
+    try {
+      const base = (typeof window !== 'undefined' && window.__XINGSHU_API_PREFIX__) || '';
+      res = await fetch(base + path, { method, headers, body: payload, cache: 'no-store' });
+    } catch (e) {
+      throw new Error('无法连接记忆面板服务，请确认 DSH 正在运行');
+    }
+    let json = null;
+    try { json = await res.json(); } catch (e) { /* ignore */ }
+    if (!json || json.ok !== true) {
+      const err = new Error((json && json.error && json.error.message) || ('请求失败（HTTP ' + res.status + '）'));
+      err.code = json && json.error && json.error.code;
+      throw err;
+    }
+    return json;
+  }
+
+  function memKindBadge(m) {
+    const k = memKind(m);
+    const name = MEM_KIND_NAMES[k];
+    return `<span class="badge mem-${k}" title="${esc(name)}">${esc(name)}</span>`;
+  }
+  function statusBadge(s) { return `<span class="badge status-${esc(s)}">${esc(statusZh(s))}</span>`; }
+  function kindBadge(k) { return `<span class="badge kind">${esc(KINDS[k] || k || '未知')}</span>`; }
+  function tagChips(tags) {
+    return (Array.isArray(tags) ? tags : []).map((t) => `<span class="tag">#${esc(t)}</span>`).join('');
+  }
+  function loadingHtml(text = '读取中…') {
+    return `<div class="loading"><span class="spinner"></span>${esc(text)}</div>`;
+  }
+  function viewHead(eyebrow, title, sub, actions = '') {
+    return `<div class="view-head"><div><span class="eyebrow">${esc(eyebrow)}</span><h1>${esc(title)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ''}</div>${actions ? `<div class="head-actions">${actions}</div>` : ''}</div>`;
+  }
+  function scopeList(extra = []) {
+    const set = new Set();
+    const st = state.status;
+    if (st) {
+      for (const s of (st.visibleScopes || [])) set.add(s);
+      const byScope = st.stats && st.stats.byScope ? st.stats.byScope : {};
+      for (const k of Object.keys(byScope)) set.add(k);
+      if (st.defaultScope) set.add(st.defaultScope);
+    }
+    for (const x of extra) if (x) set.add(x);
+    return [...set].filter(Boolean).sort();
+  }
+  function selectOptions(items, current, allLabel) {
+    let html = allLabel !== null ? `<option value="">${esc(allLabel || '全部')}</option>` : '';
+    for (const it of items) {
+      const value = typeof it === 'string' ? it : it.value;
+      const label = typeof it === 'string' ? it : it.label;
+      html += `<option value="${esc(value)}" ${current === value ? 'selected' : ''}>${esc(label)}</option>`;
+    }
+    return html;
+  }
+  function kindOptions(current) { return selectOptions(MEM_KINDS, current, '全部类型'); }
+  function statusOptions(current) { return selectOptions(['active', 'candidate', 'stale', 'archived'], current, '全部状态'); }
+  function scopeOptions(current, extra = []) { return selectOptions(scopeList(extra), current, '全部作用域'); }
+
+  /* ------------------------------------------------------------------ chrome */
+  function renderChrome() {
+    const nav = visibleTabs().map((t) => `<a class="tab ${state.tab === t.id ? 'active' : ''}" href="#/${t.id}" data-tab="${t.id}"><span class="tab-icon" aria-hidden="true">${t.icon}</span><span class="tab-label">${t.label}</span></a>`).join('');
+    const top = $('#topTabs'); const bottom = $('#bottomTabs');
+    if (top) top.innerHTML = nav;
+    if (bottom) bottom.innerHTML = nav;
+    const statsEl = $('#headStats');
+    if (!statsEl) return;
+    if (!state.status) {
+      statsEl.innerHTML = state.statusError
+        ? '<span class="chip"><i class="dot off"></i>未连接</span>' + modeToggleHtml()
+        : '<span class="chip"><i class="dot"></i>连接中</span>' + modeToggleHtml();
+      return;
+    }
+    const st = state.status; const stats = st.stats || {}; const ev = st.evolution || {};
+    const chips = [`<span class="chip"><i class="dot ok"></i>已连接</span>`, `<span class="chip">${Number(stats.total) || 0} 条</span>`];
+    
+    if (ev.fused) chips.push('<span class="chip warn">已熔断</span>');
+    else if (ev.paused) chips.push('<span class="chip warn">进化已暂停</span>');
+    statsEl.innerHTML = chips.join('') + modeToggleHtml();
+  }
+
+  async function refreshStatus() {
+    try {
+      const r = await api('/api/status');
+      state.status = r.status || r;
+      state.statusError = null;
+    } catch (e) {
+      state.statusError = e.message;
+      toast(e.message, 'error');
+    }
+    renderChrome();
+  }
+
+  /* ------------------------------------------------------------------ routing */
+  function closeDrawer() {
+    const root = $('#drawerRoot');
+    if (!root) return;
+    root.classList.add('hidden');
+    root.innerHTML = '';
+  }
+  function closeModal() {
+    const root = $('#modalRoot');
+    if (!root) return;
+    root.classList.add('hidden');
+    root.innerHTML = '';
+  }
+  function openModal(title, bodyHtml, opts = {}) {
+    const root = $('#modalRoot');
+    root.innerHTML = `<div class="overlay" data-close-modal></div>
+      <div class="modal-card ${opts.wide ? 'wide' : ''}" role="dialog" aria-modal="true">
+        <div class="modal-head"><h3>${esc(title)}</h3><button type="button" class="icon-btn" data-close-modal aria-label="关闭">✕</button></div>
+        <div class="modal-body">${bodyHtml}</div>
+      </div>`;
+    root.classList.remove('hidden');
+  }
+
+  async function renderCurrentTab() {
+    if (state.mapStop) { try { state.mapStop(); } catch {} state.mapStop = null; }
+    if (state.mapPlayTimer) { clearInterval(state.mapPlayTimer); state.mapPlayTimer = null; state.mapPlaying = false; }
+    const seq = ++state.seq;
+    const renderers = {
+      simple: renderSimple, starmap: renderStarmap, memories: renderMemories, review: renderReview,
+      almanac: renderAlmanac, audit: renderAudit, settings: renderSettings,
+      import: renderImport, guide: renderGuide,
+    };
+    const fn = renderers[state.tab] || renderStarmap;
+    try {
+      await fn(seq);
+    } catch (e) {
+      if (seq !== state.seq) return;
+      const view = $('#view');
+      const detail = String(e && e.stack ? e.stack : (e && e.message ? e.message : e));
+      view.innerHTML = `<div class="empty"><div class="error-text" style="margin-bottom:8px">${esc(e.message || String(e))}</div><pre class="ledger-content">${esc(detail)}</pre><button type="button" class="btn" id="retryBtn">重试</button></div>`;
+      const btn = $('#retryBtn');
+      if (btn) btn.addEventListener('click', () => renderCurrentTab());
+      toast(e.message, 'error');
+    }
+  }
+
+  function route() {
+    let id = location.hash.replace(/^#\/?/, '');
+    const tabs = visibleTabs();
+    if (!tabs.some((t) => t.id === id)) id = tabs[0].id;
+    state.tab = id;
+    closeDrawer();
+    closeModal();
+    renderChrome();
+    renderCurrentTab();
+    window.scrollTo(0, 0);
+  }
+
+  async function afterMutation(memoryId) {
+    await refreshStatus();
+    await renderCurrentTab();
+    if (memoryId) await openDrawer(memoryId);
+  }
+
+  async function doMemoryAction(id, action, payload = {}) {
+    await api(`/api/memories/${encodeURIComponent(id)}/action`, {
+      method: 'POST', body: { action, payload },
+    });
+    toast('已执行：' + (ACTION_ZH[action] || action), 'success');
+    await afterMutation(id);
+  }
+
+  /* ------------------------------------------------------------------ star map */
+  function rnd(str, salt) {
+    let h = 2166136261 ^ (salt || 0);
+    const s = String(str);
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return ((h >>> 0) % 10000) / 10000;
+  }
+
+  const MAP_STATUS_FACTOR = { active: 1, candidate: 0.66, stale: 0.48, archived: 0.22, tombstoned: 0.05 };
+  const MAP_KIND_SIZE = { redline: 6.4, persistent: 5.4, normal: 4.4 };
+  const MAP_KIND_RANK = { redline: 4, persistent: 3, normal: 2 };
+  const MAP_SPRITES = new Map();
+
+  function mapRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+  function mapClamp01(n) { return n < 0 ? 0 : n > 1 ? 1 : n; }
+  function mapRgba(hex, a) {
+    const n = parseInt(String(hex).slice(1), 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  }
+  function mapImportance(m) {
+    const sf = MAP_STATUS_FACTOR[m.status] ?? 0.4;
+    const r = mapClamp01(Number(m.R));
+    return (MAP_KIND_RANK[memKind(m)] || 1) * sf * (0.2 + 0.8 * r) * (0.8 + 0.2 * mapClamp01(Number(m.confidence) || 0));
+  }
+  function mapVitality(m) {
+    const sf = MAP_STATUS_FACTOR[m.status] ?? 0.35;
+    return sf * mapClamp01(0.28 + 0.72 * mapClamp01(Number(m.R)));
+  }
+  function mapSprite(kind) {
+    if (MAP_SPRITES.has(kind)) return MAP_SPRITES.get(kind);
+    const color = MEM_KIND_COLORS[kind] || MEM_KIND_COLORS.normal;
+    const c = document.createElement('canvas');
+    const size = 64;
+    c.width = c.height = size;
+    const g = c.getContext('2d');
+    const rg = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    rg.addColorStop(0, 'rgba(255,248,235,0.98)');
+    rg.addColorStop(0.10, mapRgba(color, 0.95));
+    rg.addColorStop(0.30, mapRgba(color, 0.42));
+    rg.addColorStop(0.65, mapRgba(color, 0.12));
+    rg.addColorStop(1, mapRgba(color, 0));
+    g.fillStyle = rg;
+    g.fillRect(0, 0, size, size);
+    MAP_SPRITES.set(kind, c);
+    return c;
+  }
+
+  function mapBackground(W, H, dpr) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // 近黑宇宙底：比纯黑略偏蓝，顶部更暗
+    const base = g.createRadialGradient(W * 0.5, H * 0.43, 0, W * 0.5, H * 0.43, Math.max(W, H) * 0.9);
+    base.addColorStop(0, '#0a1124');
+    base.addColorStop(0.45, '#050914');
+    base.addColorStop(1, '#020309');
+    g.fillStyle = base;
+    g.fillRect(0, 0, W, H);
+
+    // 斜向银河带
+    g.save();
+    g.translate(W / 2, H * 0.5);
+    g.rotate(-0.30);
+    const band = g.createLinearGradient(0, -H * 0.34, 0, H * 0.34);
+    band.addColorStop(0, 'rgba(120,160,230,0)');
+    band.addColorStop(0.28, 'rgba(132,166,226,0.035)');
+    band.addColorStop(0.5, 'rgba(172,195,244,0.10)');
+    band.addColorStop(0.72, 'rgba(132,166,226,0.035)');
+    band.addColorStop(1, 'rgba(120,160,230,0)');
+    g.fillStyle = band;
+    g.fillRect(-W, -H, W * 2, H * 2);
+    g.restore();
+
+    // 星云团：细长低对比光带
+    g.globalCompositeOperation = 'screen';
+    const clouds = [
+      { u: 0.30, v: 0.34, r: 0.48, color: '#4a3bd8', strength: 0.16 },
+      { u: 0.70, v: 0.42, r: 0.40, color: '#2a80cc', strength: 0.13 },
+      { u: 0.42, v: 0.60, r: 0.36, color: '#8a3bbd', strength: 0.10 },
+      { u: 0.56, v: 0.50, r: 0.28, color: '#ffcf9a', strength: 0.13 },
+      { u: 0.50, v: 0.74, r: 0.42, color: '#1c5a9c', strength: 0.08 },
+    ];
+    for (let i = 0; i < clouds.length; i += 1) {
+      const c = clouds[i];
+      const cx = W * c.u;
+      const cy = H * c.v;
+      const r = c.r * Math.min(W, H);
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(-0.30 + i * 0.09);
+      g.scale(1.65, 0.48);
+      const rg = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      rg.addColorStop(0, mapRgba(c.color, c.strength));
+      rg.addColorStop(0.55, mapRgba(c.color, c.strength * 0.34));
+      rg.addColorStop(1, mapRgba(c.color, 0));
+      g.fillStyle = rg;
+      g.beginPath();
+      g.arc(0, 0, r, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+    // 银心暖光
+    g.save();
+    g.translate(W * 0.5, H * 0.48);
+    g.rotate(-0.30);
+    g.scale(1.6, 0.55);
+    const coreR = Math.min(W, H) * 0.34;
+    const core = g.createRadialGradient(0, 0, 0, 0, 0, coreR);
+    core.addColorStop(0, 'rgba(255,228,185,0.11)');
+    core.addColorStop(0.45, 'rgba(190,154,255,0.055)');
+    core.addColorStop(1, 'rgba(60,110,220,0)');
+    g.fillStyle = core;
+    g.beginPath();
+    g.arc(0, 0, coreR, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+
+    g.globalCompositeOperation = 'lighter';
+    const rand = mapRng(20261216);
+    const palette = ['#ffffff', '#e6edff', '#cfdcff', '#fff2df', '#ffe0bd', '#bcd0ff'];
+    const twinkles = [];
+    const starCount = Math.max(280, Math.round((W * H) / 640));
+    for (let i = 0; i < starCount; i += 1) {
+      const x = rand() * W;
+      const y = rand() * H;
+      const r = Math.pow(rand(), 2.3) * 1.45 + 0.18;
+      const o = 0.16 + rand() * 0.66;
+      const color = palette[Math.floor(rand() * palette.length)];
+      g.fillStyle = color;
+      g.globalAlpha = o;
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      if (i % 4 === 0 && r > 0.8) {
+        const rg = g.createRadialGradient(x, y, 0, x, y, r * 7);
+        rg.addColorStop(0, mapRgba(color, 0.14));
+        rg.addColorStop(1, mapRgba(color, 0));
+        g.fillStyle = rg;
+        g.beginPath();
+        g.arc(x, y, r * 7, 0, Math.PI * 2);
+        g.fill();
+        twinkles.push({ x, y, r: r * 1.15, color, base: o * 0.8, amp: o * 0.4, phase: rand() * Math.PI * 2, speed: 0.5 + rand() * 1.7 });
+      }
+    }
+    // 银河带尘埃：沿 -17° 斜带做高斯散布
+    const dustCount = Math.max(70, Math.round((W * H) / 2200));
+    const bandTan = Math.tan((-17 * Math.PI) / 180);
+    for (let i = 0; i < dustCount; i += 1) {
+      const u = rand() * 2 - 1;
+      const gauss = (rand() + rand() + rand() - 1.5) * 26 * (Math.min(W, H) / 640);
+      const x = W / 2 + u * W * 0.38;
+      const y = H * 0.5 + u * W * 0.38 * bandTan + gauss;
+      if (x < 0 || x > W || y < 0 || y > H) continue;
+      const r = Math.pow(rand(), 2.6) * 1.15 + 0.15;
+      const o = 0.1 + rand() * 0.38;
+      g.globalAlpha = o;
+      g.fillStyle = palette[Math.floor(rand() * palette.length)];
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'source-over';
+    return { canvas, twinkles };
+  }
+
+  function galaxyPositions(list, W, H) {
+    const positions = new Map();
+    const res = Math.max(0.72, Math.min(1.25, W / 640));
+    for (const m of list) {
+      const h1 = rnd(m.id, 21);
+      const h2 = rnd(m.id, 22);
+      const h3 = rnd(m.id, 23);
+      // 按记忆域分扇区：家庭、工作、健康等各自成群，避免混在一起。
+      const domainIndex = Math.max(0, DOMAINS.indexOf(memDomain(m)));
+      const sector = (Math.PI * 2) / DOMAINS.length;
+      const angle = (domainIndex + 0.12 + h1 * 0.76) * sector;
+      const radius = Math.pow(h2, 1.42);
+      const x = W * 0.5 + Math.cos(angle) * radius * W * 0.43 + (h3 - 0.5) * W * 0.03;
+      const y = H * 0.48 + Math.sin(angle) * radius * H * 0.29 + (h1 - 0.5) * H * 0.02;
+      positions.set(m.id, {
+        x: Math.max(W * 0.05, Math.min(W * 0.95, x)),
+        y: Math.max(H * 0.08, Math.min(H * 0.76, y)),
+        base: (MAP_KIND_SIZE[memKind(m)] || MAP_KIND_SIZE.normal) * res,
+        radius,
+      });
+    }
+    return positions;
+  }
+
+  function galaxyEdges(list, positions, selectedId, width = 640) {
+    const byId = new Map(list.map((m) => [m.id, m]));
+    const edges = new Map();
+    const add = (a, b, strength = 1) => {
+      if (!a || !b || a === b || !positions.has(a) || !positions.has(b)) return;
+      const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+      const prev = edges.get(key);
+      if (!prev || prev.strength < strength) edges.set(key, { a, b, strength });
+    };
+    for (const m of list) {
+      const meta = m.meta || {};
+      for (const field of ['mergedFrom', 'derivedFrom', 'supersedes', 'merged_into', 'supersededBy']) {
+        const value = meta[field];
+        if (Array.isArray(value)) for (const id of value) add(m.id, id, 0.85);
+        else if (typeof value === 'string') add(m.id, value, 0.85);
+      }
+    }
+    if (selectedId && positions.has(selectedId)) {
+      const from = positions.get(selectedId);
+      const near = list
+        .filter((m) => m.id !== selectedId)
+        .map((m) => ({ m, p: positions.get(m.id) }))
+        .filter((x) => x.p)
+        .map((x) => ({ id: x.m.id, d: Math.hypot(x.p.x - from.x, x.p.y - from.y) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, 4);
+      for (const x of near) add(selectedId, x.id, 0.55 + Math.max(0, 0.35 - x.d / (Math.max(1, width) * 0.5)));
+      for (let i = 0; i < near.length - 1; i += 1) add(near[i].id, near[i + 1].id, 0.35);
+    }
+    return { edges: [...edges.values()], byId };
+  }
+
+  function galaxyCardHtml(m, tagsHtml) {
+    const tags = tagsHtml || '';
+    return `<div class="galaxy-card-inner">
+      <div class="galaxy-card-meta"><span>${esc(fmtTime(m.updatedAt))}</span>${memKindBadge(m)}${statusBadge(m.status)}${m.locked ? '<span class="chip lock">已锁定</span>' : ''}<span class="chip soft">R ${fmtNum(m.R)}</span></div>
+      <button type="button" class="linklike galaxy-card-title" data-open-memory="${esc(m.id)}">${esc(m.title || '（无标题）')}</button>
+      <p class="galaxy-card-text">${esc(truncate(String(m.content || '').replace(/\s+/g, ' '), 118))}</p>
+      <div class="galaxy-card-tags">${tags}</div>
+      ${m.status === 'tombstoned' ? '' : `<div class="galaxy-card-actions">
+        <button type="button" class="btn sm" data-star-action="confirm">确认有效</button>
+        <button type="button" class="btn sm" data-star-action="archive">归档</button>
+        <button type="button" class="btn sm danger" data-star-action="delete">删除</button>
+      </div>`}
+    </div>`;
+  }
+
+  function drawMap() {
+    const host = $('#mapWrap');
+    if (!host) return;
+    if (state.mapStop) { try { state.mapStop(); } catch {} state.mapStop = null; }
+    const f = state.mapFilters;
+    const q = f.query.trim().toLowerCase();
+    const list = state.mapMemories.filter((m) => {
+      if (f.kind && memKind(m) !== f.kind) return false;
+      if (f.status && m.status !== f.status) return false;
+      // 默认星图只看还在用的星：归档/墓碑只有在显式筛选时才显示
+      if (!f.status && (m.status === 'tombstoned' || m.status === 'archived')) return false;
+      if (f.scope && m.scope !== f.scope) return false;
+      if (f.domain) {
+        const d = memDomain(m);
+        if (d !== f.domain && d !== 'global') return false;
+      }
+      if (q) {
+        const hay = `${m.title || ''} ${m.content || ''} ${(m.tags || []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (state.mapDate) {
+        const day = mapMemoryDay(m);
+        if (day && day > state.mapDate) return false;
+      }
+      return true;
+    });
+    const countEl = $('#mapCount');
+    if (countEl) {
+      const shown = state.mapMemories.length ? fmtTime(state.mapMemories[0].updatedAt) : '—';
+      countEl.textContent = `显示 ${list.length} / 共 ${state.mapMemories.length} 条 · 最近更新 ${shown}${state.mapDate ? ` · 时间轴 ${state.mapDate}（含之前）` : ''}`;
+    }
+
+    const rect = host.getBoundingClientRect();
+    const W = Math.max(300, Math.floor(rect.width || host.clientWidth || 640));
+    const narrow = W < 720;
+    const H = narrow ? Math.max(460, Math.min(720, Math.round(W * 1.08))) : Math.max(430, Math.min(620, Math.round(W * 0.62)));
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const emptyMsg = state.mapMemories.length === 0
+      ? '星海还空着。去「星册」新建第一条记忆，种下第一颗星。'
+      : (state.mapDate ? `时间轴 ${state.mapDate} 之前还没有符合条件的记忆星点。` : '当前筛选条件下没有记忆星点。');
+
+    host.innerHTML = `<div class="galaxy-stage" style="height:${H}px">
+      <canvas class="galaxy-canvas" width="${Math.round(W * dpr)}" height="${Math.round(H * dpr)}" role="img" aria-label="记忆星图，共 ${list.length} 颗记忆星"></canvas>
+      <div class="galaxy-hint">双指捏合/滚轮缩放 · 拖拽平移 · 点星看全文</div>
+      <div class="galaxy-zoom" id="galaxyZoom">
+        <button type="button" data-zoom="in" aria-label="放大" title="放大">＋</button>
+        <span class="galaxy-zoom-level" id="galaxyZoomLevel">100%</span>
+        <button type="button" data-zoom="out" aria-label="缩小" title="缩小">－</button>
+        <button type="button" data-zoom="reset" aria-label="复位视图" title="复位视图">⌖</button>
+      </div>
+      <div class="galaxy-card" id="galaxyCard"></div>
+    </div>`;
+    const canvas = $('.galaxy-canvas', host);
+    const card = $('#galaxyCard', host);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    const view = state.mapView || (state.mapView = { x: 0, y: 0, k: 1 });
+
+    const { canvas: bgCanvas, twinkles } = mapBackground(W, H, dpr);
+    const positions = galaxyPositions(list, W, H);
+    let selectedId = list.some((m) => m.id === state.mapSelected)
+      ? state.mapSelected
+      : (list.length ? [...list].sort((a, b) => mapImportance(b) - mapImportance(a))[0].id : null);
+    state.mapSelected = selectedId || '';
+    let hoverId = null;
+    let stopped = false;
+    let raf = 0;
+    let lastDraw = 0;
+
+    const { edges, byId } = galaxyEdges(list, positions, selectedId, W);
+
+    const meteors = [0, 1, 2].map((i) => ({
+      startX: W * (0.12 + i * 0.27),
+      startY: H * (0.10 + i * 0.14),
+      dx: W * 0.20,
+      dy: W * 0.085,
+      period: 13 + i * 4.5 + (i === 0 ? 0 : 1.5),
+      offset: 4.2 + i * 5.7,
+    }));
+
+    const updateCard = () => {
+      const m = list.find((x) => x.id === selectedId);
+      if (!m) {
+        card.innerHTML = `<div class="galaxy-empty">${esc(emptyMsg)}</div>`;
+        return;
+      }
+      const tags = (m.tags || []).slice(0, 4).map((t) => `<span class="tag">${esc(t)}</span>`).join('');
+      card.innerHTML = galaxyCardHtml(m, tags);
+    };
+
+    // 事件委托：详情卡每次选中星点都会重建 innerHTML，直接绑定按钮会失效。
+    card.addEventListener('click', async (event) => {
+      const btn = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('[data-star-action]')
+        : null;
+      if (!btn || !card.contains(btn)) return;
+      const id = selectedId;
+      if (!id) return;
+      const action = btn.getAttribute('data-star-action');
+      if (action === 'delete' && !window.confirm('确定删除这条记忆？会先标记为墓碑，不再出现在星图和检索中。')) return;
+      const actionMap = { confirm: 'confirm', archive: 'archive', delete: 'tombstone' };
+      try {
+        btn.disabled = true;
+        await api(`/api/memories/${encodeURIComponent(id)}/action`, {
+          method: 'POST',
+          body: { action: actionMap[action] || action, payload: { reason: '星图详情操作' } },
+        });
+        toast(action === 'delete' ? '已删除记忆' : (action === 'archive' ? '已归档' : '已确认'), 'success');
+        await renderCurrentTab();
+      } catch (e) {
+        toast(e.message, 'error');
+        btn.disabled = false;
+      }
+    });
+
+    // 视图变换：MIN_K~MAX_K 之间缩放，px/py 为缩放锚点（画布局部坐标）。
+    const MIN_K = 0.35, MAX_K = 3.5;
+    const levelEl = $('#galaxyZoomLevel', host);
+    const updateZoomLabel = () => {
+      if (levelEl) levelEl.textContent = Math.round(view.k * 100) + '%';
+    };
+    const localPoint = (event) => {
+      const rct = canvas.getBoundingClientRect();
+      return {
+        x: (event.clientX - rct.left) * (W / Math.max(1, rct.width)),
+        y: (event.clientY - rct.top) * (H / Math.max(1, rct.height)),
+      };
+    };
+    const applyZoom = (nextK, px, py) => {
+      const k = Math.max(MIN_K, Math.min(MAX_K, nextK));
+      const ratio = k / view.k;
+      view.x = px - (px - view.x) * ratio;
+      view.y = py - (py - view.y) * ratio;
+      view.k = k;
+      updateZoomLabel();
+    };
+    updateZoomLabel();
+
+    let lastPointerType = 'mouse';
+    const hitStar = (clientX, clientY) => {
+      const rct = canvas.getBoundingClientRect();
+      const rawX = (clientX - rct.left) * (W / Math.max(1, rct.width));
+      const rawY = (clientY - rct.top) * (H / Math.max(1, rct.height));
+      const x = (rawX - view.x) / view.k;
+      const y = (rawY - view.y) / view.k;
+      let best = null;
+      let bestD = Infinity;
+      // 触屏手指比鼠标粗，给更大的命中半径。
+      const minHit = lastPointerType === 'touch' ? 26 : 15;
+      for (const m of list) {
+        const p = positions.get(m.id);
+        if (!p) continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        const threshold = Math.max(minHit, p.base * 2.4);
+        if (d < threshold && d < bestD) { best = m; bestD = d; }
+      }
+      return best;
+    };
+
+    const select = (id) => {
+      if (!id || id === selectedId) return;
+      selectedId = id;
+      state.mapSelected = id;
+      updateCard();
+    };
+
+    canvas.addEventListener('click', (event) => {
+      if (suppressClick) { suppressClick = false; return; }
+      const hit = hitStar(event.clientX, event.clientY);
+      if (hit) select(hit.id);
+    });
+
+    const pointers = new Map(); // pointerId -> { x, y, cx, cy }（x/y 为画布局部坐标）
+    let drag = null;   // 单指/鼠标拖拽基准
+    let pinch = null;  // 双指捏合基准
+    let suppressClick = false;
+
+    canvas.addEventListener('wheel', (event) => {
+      event.preventDefault();
+      const p = localPoint(event);
+      applyZoom(view.k * (event.deltaY < 0 ? 1.12 : 0.89), p.x, p.y);
+    }, { passive: false });
+
+    // 桌面双击放大，与捏合共用同一套锚点缩放。
+    canvas.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      const p = localPoint(event);
+      applyZoom(view.k * 1.6, p.x, p.y);
+      suppressClick = true;
+    });
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== undefined && event.button !== 0) return;
+      lastPointerType = event.pointerType || 'mouse';
+      const p = localPoint(event);
+      pointers.set(event.pointerId, { ...p, cx: event.clientX, cy: event.clientY });
+      try { canvas.setPointerCapture(event.pointerId) } catch { /* ignore */ }
+      if (pointers.size === 1) {
+        drag = { sx: p.x, sy: p.y, cx: event.clientX, cy: event.clientY, vx: view.x, vy: view.y };
+        pinch = null;
+        suppressClick = false;
+      } else if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const d0 = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        // 记下初始中点对应的世界坐标，捏合时让该点始终贴住双指中点（缩放同时可平移）。
+        pinch = { d0, k0: view.k, wx: (mx - view.x) / view.k, wy: (my - view.y) / view.k };
+        drag = null;
+        suppressClick = true;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (!pointers.has(event.pointerId)) {
+        if (event.pointerType !== 'touch') {
+          const hit = hitStar(event.clientX, event.clientY);
+          hoverId = hit ? hit.id : null;
+          canvas.style.cursor = hit ? 'pointer' : 'default';
+        }
+        return;
+      }
+      pointers.set(event.pointerId, { ...localPoint(event), cx: event.clientX, cy: event.clientY });
+      if (pinch && pointers.size >= 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        const k = Math.max(MIN_K, Math.min(MAX_K, pinch.k0 * (d / pinch.d0)));
+        view.k = k;
+        view.x = mx - pinch.wx * k;
+        view.y = my - pinch.wy * k;
+        suppressClick = true;
+        updateZoomLabel();
+        return;
+      }
+      if (drag) {
+        const p = localPoint(event);
+        view.x = drag.vx + (p.x - drag.sx);
+        view.y = drag.vy + (p.y - drag.sy);
+        if (Math.hypot(event.clientX - drag.cx, event.clientY - drag.cy) > 4) suppressClick = true;
+      }
+    });
+
+    const endPointer = (event) => {
+      pointers.delete(event.pointerId);
+      try { canvas.releasePointerCapture(event.pointerId) } catch { /* ignore */ }
+      if (pointers.size < 2) pinch = null;
+      if (pointers.size === 1) {
+        // 捏合后剩一指：以当前位置重建拖拽基准，避免视图跳变。
+        const [p] = [...pointers.values()];
+        drag = { sx: p.x, sy: p.y, cx: p.cx, cy: p.cy, vx: view.x, vy: view.y };
+      } else if (pointers.size === 0) {
+        drag = null;
+      }
+    };
+    canvas.addEventListener('pointerup', endPointer);
+    canvas.addEventListener('pointercancel', endPointer);
+    canvas.addEventListener('pointerleave', () => { hoverId = null; });
+
+    const zoomBar = $('#galaxyZoom', host);
+    if (zoomBar) {
+      zoomBar.addEventListener('click', (event) => {
+        const btn = event.target && typeof event.target.closest === 'function'
+          ? event.target.closest('[data-zoom]') : null;
+        if (!btn || !zoomBar.contains(btn)) return;
+        const mode = btn.getAttribute('data-zoom');
+        if (mode === 'reset') { view.x = 0; view.y = 0; view.k = 1; updateZoomLabel(); }
+        else if (mode === 'in') applyZoom(view.k * 1.3, W / 2, H / 2);
+        else if (mode === 'out') applyZoom(view.k / 1.3, W / 2, H / 2);
+      });
+    }
+
+    const drawFrame = (time) => {
+      if (time - lastDraw < 32) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      lastDraw = time;
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(bgCanvas, 0, 0, W, H);
+
+      // 闪烁背景星
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const s of twinkles) {
+        const a = Math.max(0.04, s.base + s.amp * Math.sin((time / 1000) * s.speed + s.phase));
+        ctx.globalAlpha = a;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 流星
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of meteors) {
+        const phase = ((time / 1000) + m.offset) % m.period;
+        if (phase > 1.15) continue;
+        const p = phase / 1.15;
+        const x = m.startX + m.dx * p;
+        const y = m.startY + m.dy * p;
+        const grad = ctx.createLinearGradient(x - m.dx * 0.28, y - m.dy * 0.28, x, y);
+        grad.addColorStop(0, 'rgba(255,255,255,0)');
+        grad.addColorStop(0.6, 'rgba(230,240,255,0.65)');
+        grad.addColorStop(1, 'rgba(255,255,255,0.98)');
+        ctx.globalAlpha = Math.sin(p * Math.PI);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(x - m.dx * 0.3, y - m.dy * 0.3);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 星点层应用平移/缩放；背景星海固定不动。
+      ctx.save();
+      ctx.translate(view.x, view.y);
+      ctx.scale(view.k, view.k);
+
+      // 星系连线
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let idx = 0; idx < edges.length; idx += 1) {
+        const e = edges[idx];
+        const pa = positions.get(e.a);
+        const pb = positions.get(e.b);
+        if (!pa || !pb) continue;
+        const ma = byId.get(e.a);
+        const color = MEM_KIND_COLORS[memKind(ma)] || MEM_KIND_COLORS.normal;
+        const hot = selectedId && (e.a === selectedId || e.b === selectedId);
+        const dx = pb.x - pa.x;
+        const dy = pb.y - pa.y;
+        const len = Math.max(1, Math.hypot(dx, dy));
+        const bend = Math.min(14, len * 0.12) * (idx % 2 === 0 ? 1 : -1);
+        const mx = (pa.x + pb.x) / 2 - (dy / len) * bend;
+        const my = (pa.y + pb.y) / 2 + (dx / len) * bend;
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = hot
+          ? 'rgba(214,226,255,0.55)'
+          : mapRgba(color, Math.min(0.34, 0.12 + 0.18 * (e.strength || 0.3)));
+        ctx.lineWidth = hot ? 1.1 : 0.7;
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.quadraticCurveTo(mx, my, pb.x, pb.y);
+        ctx.stroke();
+      }
+      // 选中星点向天空射出的细光
+      if (selectedId && positions.has(selectedId)) {
+        const ps = positions.get(selectedId);
+        const color = MEM_KIND_COLORS[memKind(byId.get(selectedId))] || '#dfe8ff';
+        const beam = ctx.createLinearGradient(ps.x, H * 0.02, ps.x, ps.y);
+        beam.addColorStop(0, 'rgba(220,235,255,0)');
+        beam.addColorStop(0.75, mapRgba(color, 0.18));
+        beam.addColorStop(1, mapRgba(color, 0.0));
+        ctx.strokeStyle = beam;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ps.x, H * 0.02);
+        ctx.lineTo(ps.x, ps.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 记忆星点
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const m of list) {
+        const p = positions.get(m.id);
+        if (!p) continue;
+        const vital = mapVitality(m);
+        const selected = m.id === selectedId;
+        const hovered = m.id === hoverId;
+        const color = MEM_KIND_COLORS[memKind(m)] || MEM_KIND_COLORS.normal;
+        const sprite = mapSprite(memKind(m));
+        const flicker = 0.9 + 0.1 * Math.sin((time / 1000) * (0.6 + rnd(m.id, 31) * 1.2) + rnd(m.id, 32) * 6.28);
+        const alpha = Math.min(1, 0.22 + 0.85 * vital) * flicker;
+        const size = p.base * 10 * (selected ? 1.28 : hovered ? 1.14 : 1);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(sprite, p.x - size / 2, p.y - size / 2, size, size);
+        ctx.globalAlpha = Math.min(1, 0.38 + 0.72 * vital) * flicker;
+        ctx.fillStyle = '#fff8e9';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(0.8, p.base * 0.34 * (selected ? 1.18 : 1)), 0, Math.PI * 2);
+        ctx.fill();
+        if (m.status === 'candidate' || m.status === 'stale') {
+          ctx.globalAlpha = 0.52;
+          ctx.strokeStyle = mapRgba(color, 0.72);
+          ctx.lineWidth = 0.8;
+          ctx.setLineDash(m.status === 'candidate' ? [2, 3] : [5, 3]);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.base * 1.45, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (m.locked) {
+          ctx.globalAlpha = 0.8;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(p.x + p.base * 0.95, p.y - p.base * 0.95, 1.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (selected) {
+          ctx.globalAlpha = 0.55;
+          ctx.strokeStyle = 'rgba(235,243,255,0.72)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.base * 2.3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 0.22;
+          ctx.strokeStyle = mapRgba(color, 0.5);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.base * 3.3, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (selected || hovered) {
+          ctx.globalAlpha = 0.32;
+          ctx.strokeStyle = mapRgba(color, 0.55);
+          ctx.lineWidth = 0.8;
+          const ray = p.base * (selected ? 3.6 : 2.4);
+          ctx.beginPath();
+          ctx.moveTo(p.x - ray, p.y);
+          ctx.lineTo(p.x + ray, p.y);
+          ctx.moveTo(p.x, p.y - ray);
+          ctx.lineTo(p.x, p.y + ray);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+
+      // 选中/悬停标签
+      const focus = list.find((x) => x.id === (hoverId || selectedId));
+      const focusPos = focus ? positions.get(focus.id) : null;
+      if (focus && focusPos) {
+        const label = truncate(focus.title || '（无标题）', 12);
+        ctx.save();
+        ctx.font = '600 12px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.85)';
+        ctx.shadowBlur = 5;
+        ctx.fillStyle = 'rgba(230,240,255,0.92)';
+        const ly = Math.min(H - 104, focusPos.y + focusPos.base * 2.4 + 14);
+        ctx.fillText(label, focusPos.x, ly);
+        ctx.restore();
+      }
+
+      ctx.restore();
+
+      raf = requestAnimationFrame(frame);
+    };
+
+    const frame = (now) => {
+      if (stopped) return;
+      drawFrame(now || performance.now());
+    };
+
+    state.mapStop = () => {
+      stopped = true;
+      cancelAnimationFrame(raf);
+    };
+    state.mapSelected = selectedId || '';
+    updateCard();
+    raf = requestAnimationFrame(frame);
+  }
+
+  async function renderStarmap(seq) {
+    const view = $('#view');
+    const f = state.mapFilters;
+    view.innerHTML = viewHead('✦ 星图', '记忆星图', '一片会呼吸的星海：越亮越大的是越重要、越活跃的记忆，暗淡的是正在被遗忘的星点。双指捏合/滚轮放大，拖拽平移，点星看全文。',
+      '<button type="button" id="mapRefresh" class="btn ghost sm">刷新</button>') + `
+      <div class="toolbar map-toolbar">
+        <input id="mapSearch" class="grow" type="search" placeholder="在星图中搜索标题 / 正文 / 标签…" value="${esc(f.query)}" aria-label="搜索记忆">
+        <select id="mapTier" aria-label="类型">${kindOptions(f.kind)}</select>
+        <select id="mapStatus" aria-label="状态">${statusOptions(f.status)}</select>
+        <select id="mapScope" aria-label="作用域">${scopeOptions(f.scope, [f.scope])}</select>
+        <select id="mapDomain" aria-label="记忆域">${domainOptions(f.domain)}</select>
+        <button type="button" id="mapDreamBtn" class="btn primary sm">✦ 运行星梦</button>
+      </div>
+      <div class="timebar" id="mapTimebar">
+        <span class="time-title">年轮 / 日历</span>
+        <input id="mapDate" type="date" value="${esc(state.mapDate)}" aria-label="选择日期">
+        <input id="mapDateRange" type="range" min="0" max="0" value="0" aria-label="时间轴">
+        <span class="time-label" id="mapTimeLabel">全部</span>
+        <button type="button" class="btn sm" id="mapPlayBtn">▶ 播放</button>
+        <button type="button" class="btn ghost sm" id="mapResetTimeBtn">复位</button>
+      </div>
+      <div class="map-meta">
+        <span id="mapCount" class="muted"></span>
+        <div class="legend">
+          <span><i style="background:var(--t0)"></i>红线</span>
+          <span><i style="background:var(--t1)"></i>持久</span>
+          <span><i style="background:var(--t2)"></i>普通</span>
+          <span><i class="ring-key"></i>虚线=候选/待复核</span>
+          <span>● 小圆点=已锁定</span>
+        </div>
+      </div>
+      <div class="map-wrap" id="mapWrap">${loadingHtml('正在绘制星图…')}</div>`;
+    const search = $('#mapSearch');
+    search.addEventListener('input', () => { state.mapFilters.query = search.value; drawMap(); });
+    for (const [id, key] of [['mapTier', 'kind'], ['mapStatus', 'status'], ['mapScope', 'scope'], ['mapDomain', 'domain']]) {
+      const el = $('#' + id);
+      el.addEventListener('change', () => { state.mapFilters[key] = el.value; drawMap(); });
+    }
+    $('#mapDreamBtn').addEventListener('click', () => runDream('propose'));
+    $('#mapRefresh').addEventListener('click', async () => { await refreshStatus(); await renderCurrentTab(); });
+
+    const stopMapPlayback = () => {
+      if (state.mapPlayTimer) { clearInterval(state.mapPlayTimer); state.mapPlayTimer = null; }
+      state.mapPlaying = false;
+      const btn = $('#mapPlayBtn');
+      if (btn) btn.textContent = '▶ 播放';
+    };
+    const syncTimeControls = (dates) => {
+      const dateEl = $('#mapDate');
+      const rangeEl = $('#mapDateRange');
+      const labelEl = $('#mapTimeLabel');
+      if (!dateEl || !rangeEl || !labelEl) return;
+      const all = Array.isArray(dates) ? dates : mapDateList(state.mapMemories);
+      const max = all.length ? all[all.length - 1] : '';
+      rangeEl.max = String(Math.max(0, all.length - 1));
+      const current = state.mapDate && all.includes(state.mapDate) ? state.mapDate : (state.mapDate || max);
+      if (!state.mapDate && max) state.mapDate = max;
+      dateEl.value = state.mapDate || max || '';
+      dateEl.min = all[0] || '';
+      dateEl.max = max || '';
+      let idx = all.indexOf(state.mapDate);
+      if (idx < 0) idx = all.length - 1;
+      rangeEl.value = String(Math.max(0, idx));
+      labelEl.textContent = state.mapDate ? `${state.mapDate}（含之前）` : '全部';
+    };
+    const applyMapDate = (value, dates) => {
+      state.mapDate = String(value || '');
+      syncTimeControls(dates);
+      drawMap();
+    };
+
+    const data = await api('/api/memories?limit=1000&includeArchived=1');
+    if (seq !== state.seq) return;
+    state.mapMemories = data.items || [];
+    const dates = mapDateList(state.mapMemories);
+    syncTimeControls(dates);
+
+    $('#mapDate').addEventListener('change', (e) => { stopMapPlayback(); applyMapDate(e.target.value, dates); });
+    $('#mapDateRange').addEventListener('input', (e) => {
+      stopMapPlayback();
+      const i = Math.max(0, Math.min(dates.length - 1, Number(e.target.value) || 0));
+      applyMapDate(dates[i] || '', dates);
+    });
+    $('#mapPlayBtn').addEventListener('click', () => {
+      if (state.mapPlaying) { stopMapPlayback(); return; }
+      if (!dates.length) { toast('还没有带日期的记忆，暂时不能播放年轮', 'warn'); return; }
+      let idx = dates.indexOf(state.mapDate);
+      if (idx < 0 || idx >= dates.length - 1) idx = 0;
+      state.mapPlaying = true;
+      $('#mapPlayBtn').textContent = '❚❚ 暂停';
+      applyMapDate(dates[idx], dates);
+      state.mapPlayTimer = setInterval(() => {
+        idx += 1;
+        if (idx >= dates.length) { stopMapPlayback(); return; }
+        applyMapDate(dates[idx], dates);
+      }, 900);
+      if (typeof state.mapPlayTimer.unref === 'function') state.mapPlayTimer.unref();
+    });
+    $('#mapResetTimeBtn').addEventListener('click', () => {
+      stopMapPlayback();
+      applyMapDate(dates.length ? dates[dates.length - 1] : '', dates);
+    });
+
+    drawMap();
+  }
+
+  async function runDream(action = 'propose', opts = {}) {
+    try {
+      const r = await api('/api/dream', { method: 'POST', body: { action, scope: opts.scope || undefined } });
+      const result = r.result || {};
+      if (result.action === 'reflect' && result.evolution) {
+        const ev = result.evolution;
+        if (ev.skipped) toast('反思跳过：' + ev.skipped, 'warn');
+        else toast(`反思完成：应用 ${(ev.appliedChanges || []).length} 项`, 'success');
+      } else if (result.dream && Array.isArray(result.dream.proposals)) {
+        const d = result.dream; const c = d.counts || {};
+        toast(`星梦完成：合并 ${c.merge || 0} · 降级 ${c.stale || 0}`, 'success');
+      } else if (result.evolution) {
+        const ev = result.evolution;
+        if (ev.skipped) toast('反思跳过：' + ev.skipped, 'warn');
+        else toast(`反思完成：应用 ${(ev.appliedChanges || []).length} 项`, 'success');
+      } else {
+        toast('星梦已完成', 'success');
+      }
+      await refreshStatus();
+      await renderCurrentTab();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  /* ------------------------------------------------------------------ memories */
+  function memoryCard(m) {
+    const snip = truncate(String(m.content || '').replace(/\s+/g, ' '), 170);
+    return `<article class="card mem-card st-${esc(m.status)}">
+      <div class="mem-body">
+        <div class="mem-head">
+          <button type="button" class="linklike mem-title" data-open-memory="${esc(m.id)}">${esc(m.title || '（无标题）')}</button>
+          ${memKindBadge(m)} ${statusBadge(m.status)} ${m.locked ? '<span class="chip lock">已锁定</span>' : ''}
+        </div>
+        <p class="mem-snippet">${esc(snip)}</p>
+        <div class="chips-line">${tagChips(m.tags)}<span class="chip soft">${esc(m.scope)}</span><span class="chip soft">R ${fmtNum(m.R)}</span><span class="chip soft">命中 ${Number(m.hits) || 0}</span><span class="muted small">${esc(shortId(m.id))}</span></div>
+      </div>
+      <div class="mem-side"><button type="button" class="btn ghost sm" data-open-memory="${esc(m.id)}">详情 →</button></div>
+    </article>`;
+  }
+
+  function openCreateModal() {
+    const defaultScope = (state.status && state.status.defaultScope) || 'workspace:default';
+    const scopes = scopeList([defaultScope]);
+    const scopeChoices = scopes.map((s) => ({ value: s, label: s }));
+    openModal('新建记忆', `
+      <div class="modal-form">
+        <label class="field"><span>标题</span><input id="newTitle" type="text" maxlength="200" placeholder="一句话概括这条记忆"></label>
+        <label class="field"><span>正文</span><textarea id="newContent" rows="6" placeholder="完整内容；可包含细节、来源与适用条件"></textarea></label>
+        <div class="form-grid">
+          <label class="field"><span>锁定（红线）</span><select id="newLocked">${selectOptions([{ value: 'false', label: '否（普通记忆）' }, { value: 'true', label: '是（锁定，仅人类可改）' }], 'false', null)}</select></label>
+          <label class="field"><span>作用域</span><select id="newScope">${selectOptions(scopeChoices, defaultScope, null)}<option value="__custom__">自定义…</option></select></label>
+          <label class="field" id="newScopeCustomWrap" style="display:none"><span>自定义作用域</span><input id="newScopeCustom" type="text" placeholder="例如 workspace:my-project"></label>
+          <label class="field"><span>置信度（0–1）</span><input id="newConfidence" type="number" min="0" max="1" step="0.01" value="0.9"></label>
+          <label class="field"><span>记忆域</span><select id="newDomain">${domainOptions('other', null)}</select></label>
+          <label class="field"><span>记忆主体</span><select id="newSubject">${subjectOptions('user')}</select></label>
+        </div>
+        <label class="field"><span>标签（逗号分隔）</span><input id="newTags" type="text" placeholder="例如：项目约定, 架构"></label>
+        <p class="muted small">锁定记忆仅人类可写、永不自动衰减；其余记忆由引擎按语义与反馈管理。面板写入默认直接生效。</p>
+        <div class="form-actions">
+          <button type="button" class="btn ghost" data-close-modal>取消</button>
+          <button type="button" class="btn primary" id="newCreateBtn">创建</button>
+        </div>
+      </div>`);
+    const scopeSel = $('#newScope');
+    const scopeCustomWrap = $('#newScopeCustomWrap');
+    const syncScopeCustom = () => {
+      if (scopeCustomWrap) scopeCustomWrap.style.display = scopeSel.value === '__custom__' ? '' : 'none';
+    };
+    scopeSel.addEventListener('change', syncScopeCustom);
+    syncScopeCustom();
+    $('#newCreateBtn').addEventListener('click', async () => {
+      const title = $('#newTitle').value.trim();
+      const content = $('#newContent').value.trim();
+      if (!title || !content) { toast('标题与正文不能为空', 'warn'); return; }
+      const tags = $('#newTags').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+      const scopeValue = scopeSel.value === '__custom__'
+        ? ($('#newScopeCustom').value.trim() || undefined)
+        : (scopeSel.value || undefined);
+      const body = {
+        title, content,
+        locked: $('#newLocked').value === 'true',
+        scope: scopeValue,
+        tags,
+        confidence: Number($('#newConfidence').value),
+        domain: $('#newDomain').value || 'other',
+        subject: $('#newSubject').value || 'user',
+      };
+      const btn = $('#newCreateBtn');
+      btn.disabled = true;
+      try {
+        const r = await api('/api/memories', { method: 'POST', body });
+        toast('已创建记忆', 'success');
+        closeModal();
+        await refreshStatus();
+        await renderCurrentTab();
+        const id = r.result && r.result.memory && r.result.memory.id;
+        if (id) openDrawer(id);
+      } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+    });
+    setTimeout(() => { const el = $('#newTitle'); if (el) el.focus(); }, 30);
+  }
+
+  async function renderSimple(seq) {
+    const view = $('#view');
+    const actions = '<button type="button" class="btn primary sm" id="simpleNewBtn">+ 新建记忆</button><button type="button" class="btn ghost sm" id="simpleGoFullBtn">完整模式</button>';
+    view.innerHTML = viewHead('⌂ 简明', '日常记忆台', '只保留日常查看、复核与开关；高级功能可在完整模式使用。', actions) + loadingHtml('读取概览…');
+    $('#simpleNewBtn').addEventListener('click', openCreateModal);
+    $('#simpleGoFullBtn').addEventListener('click', () => { if (state.simple) toggleUiMode(); });
+    try {
+      const [cfgRes, memRes] = await Promise.all([
+        api('/api/config'),
+        api('/api/memories?status=active&limit=6'),
+      ]);
+      if (seq !== state.seq) return;
+      const cfg = cfgRes.config || {};
+      const cap = cfg.capture || {};
+      const brief = cfg.briefing || {};
+      const st = state.status || {};
+      const stats = st.stats || {};
+      const byStatus = stats.byStatus || {};
+      const model = cap.provider && cap.model ? `${cap.provider}/${cap.model}` : '会话默认模型';
+      const items = memRes.items || [];
+      const recent = items.length
+        ? `<div class="list">${items.map(memoryMiniCard).join('')}</div>`
+        : '<div class="empty">暂无生效记忆，可点右上角新建。</div>';
+      view.innerHTML = viewHead('⌂ 简明', '日常记忆台', '只保留日常查看、复核与开关；高级功能可在完整模式使用。', actions) + `
+        <div class="stat-grid">
+          <div class="stat-card"><div class="k">生效记忆</div><div class="v good">${Number(byStatus.active) || 0}</div></div>
+          <div class="stat-card"><div class="k">候选记忆</div><div class="v">${Number(byStatus.candidate) || 0}</div></div>
+          <div class="stat-card"><div class="k">自动记录</div><div class="v ${cap.enabled ? 'good' : ''}">${cap.enabled ? '已开启' : '已关闭'}</div></div>
+        </div>
+        <section class="card" style="margin-top:14px">
+          <div class="mini-head"><b>快捷操作</b></div>
+          <div class="toolbar" style="margin-top:8px">
+            <button type="button" class="btn ${cap.enabled ? 'primary' : 'ghost'} sm" id="simpleCaptureBtn">自动记录：${cap.enabled ? '开' : '关'}</button>
+            <button type="button" class="btn ${brief.enabled ? 'primary' : 'ghost'} sm" id="simpleBriefingBtn">智能提示：${brief.enabled ? '开' : '关'}</button>
+          </div>
+          <p class="muted small" style="margin-top:8px">自动记录模型：${esc(model)} · 抽取后直接生效，无需人工确认。</p>
+        </section>
+        <section class="card" style="margin-top:12px">
+          <div class="mini-head"><b>快速查找</b></div>
+          <form id="simpleSearchForm" class="toolbar" style="margin-top:8px">
+            <input id="simpleSearch" class="grow" type="search" placeholder="搜索标题、正文、标签…" aria-label="搜索记忆">
+            <button type="submit" class="btn primary sm">搜索</button>
+          </form>
+        </section>
+        <section class="card" style="margin-top:12px">
+          <div class="mini-head"><b>最近生效</b><a class="linklike" href="#/memories">查看全部 →</a></div>
+          <div style="margin-top:8px">${recent}</div>
+        </section>`;
+      $('#simpleCaptureBtn').addEventListener('click', () => saveConfig({ capture: { enabled: !cap.enabled } }, '自动记录已切换'));
+      $('#simpleBriefingBtn').addEventListener('click', () => saveConfig({ briefing: { enabled: !brief.enabled } }, '智能提示已切换'));
+      $('#simpleSearchForm').addEventListener('submit', (e) => {
+        e.preventDefault();
+        state.listFilters = { query: $('#simpleSearch').value.trim(), kind: '', status: '', scope: '', domain: '' };
+        location.hash = '#/memories';
+      });
+    } catch (e) {
+      if (seq !== state.seq) return;
+      view.innerHTML = viewHead('⌂ 简明', '日常记忆台', '只保留日常查看、复核与开关；高级功能可在完整模式使用。', actions)
+        + `<div class="empty"><div class="error-text" style="margin-bottom:8px">${esc(e.message)}</div><button type="button" class="btn" id="simpleRetry">重试</button></div>`;
+      $('#simpleRetry').addEventListener('click', () => renderCurrentTab());
+      toast(e.message, 'error');
+    }
+  }
+
+  async function renderMemories(seq) {
+    const view = $('#view'); const f = state.listFilters;
+    view.innerHTML = viewHead('≡ 星册', '全部记忆', '人类视角：可检索、编辑、确认、归档与墓碑化；所有操作都会写入审计。',
+      '<button type="button" id="newMemoryBtn" class="btn primary sm">+ 新建记忆</button><button type="button" id="memDreamBtn" class="btn sm">✦ 触发星梦</button>') + `
+      <div class="toolbar">
+        <input id="memSearch" class="grow" type="search" placeholder="搜索标题、正文、标签…（回车）" value="${esc(f.query)}" aria-label="搜索记忆">
+        <select id="memTier" aria-label="类型">${kindOptions(f.kind)}</select>
+        <select id="memStatus" aria-label="状态">${statusOptions(f.status)}</select>
+        <select id="memScope" aria-label="作用域">${scopeOptions(f.scope, [f.scope])}</select>
+        <select id="memDomain" aria-label="记忆域">${domainOptions(f.domain)}</select>
+      </div>
+      <div id="memList">${loadingHtml('读取记忆…')}</div>`;
+    $('#newMemoryBtn').addEventListener('click', openCreateModal);
+    $('#memDreamBtn').addEventListener('click', () => runDream('propose'));
+    const search = $('#memSearch');
+    const applyFilters = () => {
+      state.listFilters = {
+        query: search.value.trim(), kind: $('#memTier').value,
+        status: $('#memStatus').value, scope: $('#memScope').value, domain: $('#memDomain').value,
+      };
+      renderCurrentTab();
+    };
+    search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyFilters(); } });
+    for (const id of ['memTier', 'memStatus', 'memScope', 'memDomain']) $('#' + id).addEventListener('change', applyFilters);
+    const params = new URLSearchParams({ limit: '1000', includeArchived: '1' });
+    if (f.query) params.set('query', f.query);
+    if (f.status) params.set('status', f.status);
+    if (f.domain) params.set('domain', f.domain);
+    if (f.scope) params.set('scope', f.scope);
+    const data = await api('/api/memories?' + params.toString());
+    if (seq !== state.seq) return;
+    let items = data.items || [];
+    if (f.kind) items = items.filter((m) => memKind(m) === f.kind);
+    const list = $('#memList');
+    if (!items.length) {
+      list.innerHTML = `<div class="empty">没有符合条件的记忆。${f.query || f.kind || f.status || f.scope ? '试试清空筛选条件。' : '点击右上角「新建记忆」写下第一条。'}</div>`;
+      return;
+    }
+    const more = Number(data.total) > items.length ? `<p class="empty-hint">共 ${data.total} 条，当前显示前 ${items.length} 条；请用筛选缩小范围。</p>` : '';
+    list.innerHTML = `<div class="list">${items.map(memoryCard).join('')}</div>${more}`;
+  }
+
+  /* ------------------------------------------------------------------ drawer */
+  async function openDrawer(id) {
+    const root = $('#drawerRoot');
+    if (!root) return;
+    root.innerHTML = `<div class="overlay" data-close-drawer></div>
+      <aside class="drawer-card" role="dialog" aria-modal="true" aria-label="记忆详情">
+        <div class="drawer-head"><span class="eyebrow" style="margin:0">记忆详情</span><button type="button" class="icon-btn" data-close-drawer aria-label="关闭">✕</button></div>
+        <div class="drawer-body" id="drawerBody">${loadingHtml('读取记忆详情…')}</div>
+      </aside>`;
+    root.classList.remove('hidden');
+    try {
+      const [detail, events] = await Promise.all([
+        api(`/api/memories/${encodeURIComponent(id)}`),
+        api(`/api/memories/${encodeURIComponent(id)}/events?limit=50`),
+      ]);
+      renderDrawer(detail.memory, detail.lineage, events.items || []);
+    } catch (e) {
+      const body = $('#drawerBody');
+      if (body) body.innerHTML = `<div class="empty"><div class="error-text" style="margin-bottom:8px">${esc(e.message)}</div><button type="button" class="btn" data-close-drawer>关闭</button></div>`;
+      toast(e.message, 'error');
+    }
+  }
+
+  function memoryMiniCard(m) {
+    return `<div class="mini-mem">
+      <div class="mini-head"><button type="button" class="linklike" data-open-memory="${esc(m.id)}">${esc(m.title || '（无标题）')}</button>${memKindBadge(m)}${statusBadge(m.status)}</div>
+      <div class="mini-content">${esc(truncate(m.content || '', 240))}</div>
+    </div>`;
+  }
+
+  function renderDrawer(m, lineage, events) {
+    const body = $('#drawerBody');
+    if (!body) return;
+    const status = m.status;
+    const acts = [];
+    if (status !== 'tombstoned') acts.push('confirm');
+    if (status !== 'active' && status !== 'tombstoned') acts.push('activate');
+    if (status !== 'archived' && status !== 'tombstoned') acts.push('archive');
+    if (status === 'archived') acts.push('restore');
+    if (status === 'active' || status === 'candidate') acts.push('stale');
+    acts.push(m.locked ? 'unlock' : 'lock');
+    if (status !== 'tombstoned') acts.push('tombstone');
+    const actBtns = acts.map((a) => {
+      const danger = a === 'tombstone' || a === 'archive';
+      const label = a === 'confirm' ? '确认强化' : a === 'stale' ? '标记待复核' : ACTION_ZH[a] || a;
+      return `<button type="button" class="btn sm ${danger ? 'danger' : ''}" data-dact="${esc(a)}">${esc(label)}</button>`;
+    }).join('');
+    const feedbackBtns = status !== 'tombstoned'
+      ? `<button type="button" class="btn sm" data-dact="feedback-wrong">反馈：有误</button><button type="button" class="btn sm" data-dact="feedback-outdated">反馈：已过时</button>`
+      : '';
+    let lineageHtml = '';
+    if (lineage && lineage.nodes && lineage.nodes.length) {
+      const byId = new Map(lineage.nodes.map((n) => [n.id, n]));
+      const nodesHtml = lineage.nodes.slice(0, 24).map((n) => `<button type="button" class="lineage-node ${n.id === m.id ? 'current' : ''}" data-open-memory="${esc(n.id)}">${memKindBadge(n)} ${esc(truncate(n.title || '（无标题）', 18))} ${statusBadge(n.status)}</button>`).join('');
+      const edges = (lineage.edges || []).slice(0, 40).map((e) => {
+        const a = byId.get(e.from); const b = byId.get(e.to);
+        const typeZh = e.type === 'derived' ? '派生' : e.type === 'merged' ? '合并' : e.type === 'supersedes' ? '取代' : e.type;
+        return `<div class="edge"><button type="button" class="linklike" data-open-memory="${esc(e.from)}">${esc(truncate(a ? a.title || '（无标题）' : shortId(e.from), 20))}</button> → <button type="button" class="linklike" data-open-memory="${esc(e.to)}">${esc(truncate(b ? b.title || '（无标题）' : shortId(e.to), 20))}</button> <span class="muted">（${esc(typeZh)}）</span></div>`;
+      }).join('');
+      const note = lineage.nodes.length > 24 ? `<p class="muted small">另有 ${lineage.nodes.length - 24} 个关联节点未显示。</p>` : '';
+      lineageHtml = `<section class="drawer-section"><h4>星脉（演化关系）</h4><div class="lineage-list">${nodesHtml}</div><div>${edges || '<p class="muted small">该记忆暂无演化连线。</p>'}</div>${note}</section>`;
+    }
+    const eventsHtml = (events || []).slice(0, 15).map((e) => {
+      const data = e.data || {};
+      const keys = ['action', 'kind', 'from', 'to', 'title', 'reason', 'note', 'R', 'scope', 'actor', 'proposalId', 'trigger'];
+      const bits = [];
+      for (const k of keys) {
+        if (data[k] !== undefined && data[k] !== null && typeof data[k] !== 'object') bits.push(k + ' ' + data[k]);
+      }
+      return `<div class="event-mini"><b>${esc(e.type)}</b> · ${esc(fmtShort(e.time))}${bits.length ? ` · ${esc(bits.join(' · '))}` : ''}</div>`;
+    }).join('');
+    const domainHtml = `<p class="hint"><b>记忆主体：</b>${esc(SUBJECT_ZH[memSubject(m)] || memSubject(m))} · <b>记忆域：</b>${esc(DOMAIN_ZH[memDomain(m)] || memDomain(m))}${m.meta?.sensitivity ? ` · ${esc(m.meta.sensitivity)}` : ''}</p>`;
+    const cap = (m.meta && m.meta.autoCapture) ? m.meta.autoCapture : null;
+    const capHtml = cap ? `<section class="drawer-section"><h4>自动记录 · ${esc(cap.kindZh || cap.kind || '分类')}</h4>
+      <p class="hint"><b>为什么记：</b>${esc(cap.why || '—')}</p>
+      <p class="hint"><b>怎么用：</b>${esc(cap.how || '—')}</p>
+      <p class="hint"><b>证据：</b>${esc(Array.isArray(cap.evidence) ? cap.evidence.join(' / ') : (cap.evidence || '—'))}</p>
+      ${cap.sessionId ? `<p class="muted small">来自会话 ${esc(cap.sessionId)} · 第 ${Number(cap.turn) || 0} 轮</p>` : ''}
+    </section>` : '';
+    const pickMeta = (m.meta && m.meta.pick) ? m.meta.pick : null;
+    const pickHtml = pickMeta ? `<section class="drawer-section"><h4>拾星 · ${esc(pickMeta.kind || '分类')}</h4>
+      <p class="hint"><b>为什么记：</b>${esc(pickMeta.why || '—')}</p>
+      <p class="hint"><b>怎么用：</b>${esc(pickMeta.how || '—')}</p>
+      <p class="hint"><b>证据：</b>${esc(Array.isArray(pickMeta.evidence) ? pickMeta.evidence.join(' / ') : (pickMeta.evidence || '—'))}</p>
+      <p class="muted small">来源会话 ${esc(pickMeta.sourceSession || (Array.isArray(pickMeta.sourceSessions) ? pickMeta.sourceSessions.join(',') : '—'))} · ${esc(pickMeta.day || '—')}${pickMeta.model ? ' · ' + esc(pickMeta.model) : ''}</p>
+    </section>` : '';
+    body.innerHTML = `
+      <div class="drawer-badges">${memKindBadge(m)} ${statusBadge(m.status)} ${m.locked ? '<span class="chip lock">已锁定</span>' : ''}<span class="chip soft">R ${fmtNum(m.R)}</span><span class="muted small">${esc(m.id)}</span></div>
+      <h2 class="drawer-title">${esc(m.title || '（无标题）')}</h2>
+      <div class="drawer-content">${esc(m.content || '（空）')}</div>
+      <div class="chips-line">${tagChips(m.tags)}</div>
+      <div class="meta-grid">
+        <div class="meta-cell"><div class="k">作用域</div><div class="v">${esc(m.scope)}</div></div>
+        <div class="meta-cell"><div class="k">置信度</div><div class="v">${fmtNum(m.confidence)}</div></div>
+        <div class="meta-cell"><div class="k">强度 / 稳定天数</div><div class="v">${fmtNum(m.strength)} / ${fmtNum(m.stabilityDays)} 天</div></div>
+        <div class="meta-cell"><div class="k">命中 / 确认</div><div class="v">${Number(m.hits) || 0} / ${Number(m.verifiedCount) || 0}</div></div>
+        <div class="meta-cell"><div class="k">来源</div><div class="v">${esc(m.source || '—')}</div></div>
+        <div class="meta-cell"><div class="k">创建时间</div><div class="v">${esc(fmtTime(m.createdAt))}</div></div>
+        <div class="meta-cell"><div class="k">最近更新</div><div class="v">${esc(fmtTime(m.updatedAt))}</div></div>
+      <div class="meta-cell"><div class="k">最近确认</div><div class="v">${esc(fmtTime(m.lastVerifiedAt))}</div></div>
+      </div>
+      ${domainHtml}${capHtml}${pickHtml}
+      <section class="drawer-section">
+        <h4>操作（人类，即时生效）</h4>
+        <div class="action-grid">${actBtns}${feedbackBtns}<button type="button" class="btn sm" data-dact="revise-toggle">修订内容</button></div>
+        <div id="reviseForm" class="revise-form hidden">
+          <label class="field"><span>标题</span><input id="revTitle" type="text" value="${esc(m.title || '')}" maxlength="200"></label>
+          <label class="field"><span>正文</span><textarea id="revContent" rows="7">${esc(m.content || '')}</textarea></label>
+          <label class="field"><span>记忆主体</span><select id="revSubject">${subjectOptions(memSubject(m))}</select></label>
+          <label class="field"><span>标签（逗号分隔）</span><input id="revTags" type="text" value="${esc((m.tags || []).join(', '))}"></label>
+          <div class="form-actions"><button type="button" class="btn primary sm" data-dact="revise-save">保存修订</button></div>
+        </div>
+      </section>
+      ${lineageHtml}
+      <section class="drawer-section"><h4>最近事件（最多 15 条）</h4>${eventsHtml || '<p class="muted small">暂无事件记录。</p>'}</section>`;
+
+    for (const btn of $$('[data-dact]', body)) {
+      btn.addEventListener('click', async () => {
+        const act = btn.getAttribute('data-dact');
+        if (act === 'revise-toggle') {
+          const form = $('#reviseForm', body);
+          if (form) form.classList.toggle('hidden');
+          return;
+        }
+        try {
+          if (act === 'revise-save') {
+            const title = $('#revTitle', body).value.trim();
+            const content = $('#revContent', body).value.trim();
+            if (!title || !content) { toast('标题与正文不能为空', 'warn'); return; }
+            const tags = $('#revTags', body).value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+            const subject = $('#revSubject', body).value || 'user';
+            await doMemoryAction(m.id, 'revise', { title, content, tags, subject });
+            return;
+          }
+          if (act === 'feedback-wrong' || act === 'feedback-outdated') {
+            const kind = act === 'feedback-wrong' ? 'wrong' : 'outdated';
+            await api(`/api/memories/${encodeURIComponent(m.id)}/feedback`, { method: 'POST', body: { kind, reason: '' } });
+            toast('已记录反馈', 'success');
+            await afterMutation(m.id);
+            return;
+          }
+          if (act === 'tombstone' && !window.confirm('墓碑化后该记忆不可恢复（仅保留审计痕迹），确定继续？')) return;
+          await doMemoryAction(m.id, act, {});
+        } catch (e) { toast(e.message, 'error'); }
+      });
+    }
+  }
+
+  /* ------------------------------------------------------------------ review */
+
+  async function renderReview(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('✓ 复核', '候选记忆', '提案机制已移除；这里只保留待确认的候选记忆。冲突裁决、合并与降级都由引擎直接完成并留审计。',
+      '<button type="button" id="reviewRefresh" class="btn ghost sm">刷新</button>') + `
+      <div id="candidateList">${loadingHtml('读取候选记忆…')}</div>`;
+    $('#reviewRefresh').addEventListener('click', async () => { await refreshStatus(); await renderCurrentTab(); });
+    const candData = await api('/api/memories?status=candidate&limit=200&includeArchived=1');
+    if (seq !== state.seq) return;
+    const candidates = candData.items || [];
+    const candidateList = $('#candidateList');
+    if (candidateList) {
+      candidateList.innerHTML = candidates.length
+        ? `<section class="card"><h2>候选记忆（${candidates.length}）</h2><p class="hint">自动记录与拾星产生的候选，点开确认或归档。</p><div class="list">${candidates.map(memoryMiniCard).join('')}</div></section>`
+        : `<div class="empty">没有待确认的候选记忆。</div>`;
+    }
+  }
+
+  async function openLedgerModal(kind, name, title) {
+    openModal(title || ((kind === 'theme' ? '主题账本 · ' : '作用域账本 · ') + name), loadingHtml('读取账本…'), { wide: true });
+    try {
+      const path = kind === 'theme'
+        ? `/api/ledgers/thematic/${encodeURIComponent(name)}`
+        : `/api/ledgers/scope/${encodeURIComponent(name)}`;
+      const r = await api(path);
+      const body = $('#modalRoot .modal-body');
+      if (!body) return;
+      body.innerHTML = `<pre class="ledger-content">${esc(r.content || '（空）')}</pre>` + (kind === 'theme'
+        ? `<div class="modal-form">
+            <label class="field"><span>追加一条记录</span><textarea id="ledgerAppendText" rows="3" placeholder="追加到该主题账本的内容（会带时间戳保存）"></textarea></label>
+            <div class="form-actions"><button type="button" class="btn primary sm" id="ledgerAppendBtn">追加写入</button></div>
+          </div>`
+        : `<p class="muted small">作用域账本由引擎根据 SQLite 自动重写；SQLite 是唯一事实源，请通过记忆操作修改内容。</p>`);
+      const appendBtn = $('#ledgerAppendBtn');
+      if (appendBtn) {
+        appendBtn.addEventListener('click', async () => {
+          const text = $('#ledgerAppendText').value.trim();
+          if (!text) { toast('请输入要追加的内容', 'warn'); return; }
+          appendBtn.disabled = true;
+          try {
+            await api(path, { method: 'POST', body: { text } });
+            toast('已追加到主题账本', 'success');
+            openLedgerModal(kind, name, title);
+          } catch (e) { toast(e.message, 'error'); appendBtn.disabled = false; }
+        });
+      }
+    } catch (e) {
+      const body = $('#modalRoot .modal-body');
+      if (body) body.innerHTML = `<div class="empty"><div class="error-text" style="margin-bottom:8px">${esc(e.message)}</div><button type="button" class="btn" data-close-modal>关闭</button></div>`;
+      toast(e.message, 'error');
+    }
+  }
+
+  /* ------------------------------------------------------------------ almanac */
+  async function renderAlmanac(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('↻ 星历', '账本与变更', '星枢的审计、账本与历史变更记录；历史变更留有快照，可以回滚。') + loadingHtml('读取星历…');
+    const [evoRes, ledgers] = await Promise.all([
+      api('/api/evolution?limit=200'), api('/api/ledgers'),
+    ]);
+    if (seq !== state.seq) return;
+    const changes = evoRes?.changes || [];
+    const changesHtml = changes.length ? changes.map(changeCard).join('') : '<div class="empty">暂无历史变更记录。引擎裁决与纠错会在此留下可回滚快照。</div>';
+    const scopeItems = (ledgers.items || []).map((it) => `<button type="button" class="ledger-card scope" data-ledger-scope="${esc(it.name)}"><span class="lname">${esc(it.name.replace(/\.md$/, ''))}</span><span class="lmeta">${esc(String(it.bytes || 0))} 字节 · ${esc(fmtTime(it.updatedAt))}</span></button>`).join('');
+    const themeItems = (ledgers.thematic || []).map((it) => `<button type="button" class="ledger-card theme" data-ledger-theme="${esc(it.name)}"><span class="lname">${esc(it.title || it.name)}</span><span class="lmeta">${it.exists ? `${esc(String(it.entries ?? '—'))} 条 · ${esc(String(it.bytes || 0))} 字节` : '尚未写入'}</span></button>`).join('');
+    view.innerHTML = viewHead('↻ 星历', '账本与变更', '星枢的审计、账本与历史变更记录；历史变更留有快照，可以回滚。') + `
+      <section class="section">
+        <div class="section-head"><h2>变更记录</h2><div class="head-actions"><button type="button" class="btn ghost sm" id="almanacRefresh">刷新</button><button type="button" class="btn danger sm" id="rollbackSelected">回滚所选</button></div></div>
+        <div id="changeList">${changesHtml}</div>
+        <p class="empty-hint">仅「已应用」状态的变更可回滚；回滚本身会写入审计。变更快照保存在 SQLite 中。</p>
+      </section>
+      <section class="section">
+        <div class="section-head"><h2>主题账本</h2></div>
+        <div class="ledger-grid">${themeItems || '<div class="muted small">暂无主题账本。</div>'}</div>
+      </section>
+      <section class="section">
+        <div class="section-head"><h2>作用域账本</h2><span class="muted small path-text">${esc(ledgers.dir || '')}</span></div>
+        <div class="ledger-grid">${scopeItems || '<div class="muted small">暂无作用域账本。写入第一条记忆后会生成。</div>'}</div>
+      </section>`;
+
+    $('#almanacRefresh').addEventListener('click', async () => { await refreshStatus(); await renderCurrentTab(); });
+    $('#rollbackSelected').addEventListener('click', async () => {
+      const ids = $$('input[data-change-id]:checked', $('#changeList')).map((el) => el.getAttribute('data-change-id'));
+      if (!ids.length) { toast('请先勾选要回滚的变更', 'warn'); return; }
+      if (!window.confirm(`确认回滚所选 ${ids.length} 项变更？`)) return;
+      try {
+        const r = await api('/api/evolution/rollback', { method: 'POST', body: { ids } });
+        const res = r.result || {};
+        toast(`回滚完成：成功 ${Number(res.succeeded) || 0} / ${Number(res.total) || ids.length}`, (res.failed && res.failed.length) ? 'warn' : 'success');
+        await refreshStatus(); await renderCurrentTab();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    for (const btn of $$('[data-rollback]', $('#changeList'))) {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-rollback');
+        if (!window.confirm('确认回滚这项变更？')) return;
+        btn.disabled = true;
+        try {
+          await api('/api/evolution/rollback', { method: 'POST', body: { ids: [id] } });
+          toast('已回滚变更', 'success');
+          await refreshStatus(); await renderCurrentTab();
+        } catch (e) { toast(e.message, 'error'); btn.disabled = false; }
+      });
+    }
+    for (const btn of $$('[data-ledger-scope]', view)) {
+      btn.addEventListener('click', () => openLedgerModal('scope', btn.getAttribute('data-ledger-scope')));
+    }
+    for (const btn of $$('[data-ledger-theme]', view)) {
+      btn.addEventListener('click', () => openLedgerModal('theme', btn.getAttribute('data-ledger-theme')));
+    }
+  }
+
+  function changeCard(c) {
+    const st = c.status || 'applied';
+    const canRollback = st === 'applied' && !c.rolledBackAt;
+    const desc = c.description || c.rule || '';
+    const mems = (c.memoryIds || []).map((id) => `<button type="button" class="linklike" data-open-memory="${esc(id)}">${esc(shortId(id))}</button>`).join(' ');
+    const rollbackBtn = canRollback ? `<button type="button" class="btn sm danger" data-rollback="${esc(c.id)}">回滚</button>` : '';
+    return `<article class="change-item">
+      <div class="change-head">
+        <label><input type="checkbox" data-change-id="${esc(c.id)}" ${canRollback ? '' : 'disabled'}>${kindBadge(c.type)} ${statusBadge(st)}<span class="muted small">${esc(c.id)}</span></label>
+        <time class="muted small">${esc(fmtTime(c.time))}</time>
+      </div>
+      <div class="change-desc">${esc(desc || '—')}</div>
+      <div class="change-meta"><span>作用域 ${esc(c.scope || '—')}</span><span>触发 ${esc(c.trigger || '—')}</span>${mems ? `<span>记忆 ${mems}</span>` : ''}${c.rolledBackAt ? `<span>已于 ${esc(fmtTime(c.rolledBackAt))} 由 ${esc(c.rolledBackBy || '?')} 回滚</span>` : ''}</div>
+      <div class="change-actions">${rollbackBtn}</div>
+      <details class="json-details"><summary>变更前后快照（可回滚依据）</summary>
+        <div class="snap-grid">
+          <div><span class="eyebrow">之前</span><pre>${esc(JSON.stringify(c.beforeState === undefined ? null : c.beforeState, null, 2))}</pre></div>
+          <div><span class="eyebrow">之后</span><pre>${esc(JSON.stringify(c.afterState === undefined ? null : c.afterState, null, 2))}</pre></div>
+        </div>
+      </details>
+    </article>`;
+  }
+
+  /* ------------------------------------------------------------------ audit */
+  function eventSummary(e) {
+    const d = e.data || {};
+    const bits = [];
+    const add = (k) => {
+      const v = d[k];
+      if (v === undefined || v === null || v === '') return;
+      if (typeof v === 'object') bits.push(k + ' ' + (Array.isArray(v) ? v.join('/') : JSON.stringify(v)));
+      else bits.push(k + ' ' + String(v));
+    };
+    for (const k of ['action', 'kind', 'from', 'to', 'title', 'reason', 'note', 'R', 'scope', 'actor', 'trigger', 'proposalId', 'skipped']) add(k);
+    return bits.join(' · ') || '—';
+  }
+
+  function renderAuditList() {
+    const listEl = $('#auditList');
+    if (!listEl) return;
+    const f = state.auditFilters;
+    const q = f.query.trim().toLowerCase();
+    const filtered = state.auditEvents.filter((e) => {
+      if (f.type && e.type !== f.type) return false;
+      if (f.scope && e.scope !== f.scope) return false;
+      if (q) {
+        const hay = `${e.type} ${e.memoryId || ''} ${JSON.stringify(e.data || {})}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const countEl = $('#auditCount');
+    if (countEl) countEl.textContent = `显示 ${filtered.length} / 最近 ${state.auditEvents.length} 条事件`;
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="empty">当前筛选条件下没有审计事件。</div>';
+      return;
+    }
+    const shown = filtered.slice(0, 400);
+    listEl.innerHTML = shown.map((e) => {
+      const mem = e.memoryId
+        ? `<button type="button" class="linklike" data-open-memory="${esc(e.memoryId)}">${esc(shortId(e.memoryId))}</button>`
+        : '';
+      return `<div class="event-row">
+        <div class="event-when">${esc(fmtShort(e.time))}</div>
+        <div class="event-body">
+          <div class="event-top"><span class="badge type">${esc(e.type)}</span><span class="chip soft">${esc(e.scope || '—')}</span>${mem}</div>
+          <div class="event-summary">${esc(eventSummary(e))}</div>
+          <details><summary class="muted small" style="cursor:pointer;margin-top:4px">原始数据</summary><pre>${esc(JSON.stringify(e.data || {}, null, 2))}</pre></details>
+        </div>
+      </div>`;
+    }).join('') + (filtered.length > shown.length ? `<p class="empty-hint">仅显示前 ${shown.length} 条，请用筛选缩小范围。</p>` : '');
+  }
+
+  async function renderAudit(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('⌕ 审计', '事件审计', '所有读写、反馈与变更都记录在这里；事件只追加，不会被静默修改。') + `
+      <div class="toolbar">
+        <input id="auditQuery" class="grow" type="search" placeholder="在事件内容中搜索…" aria-label="搜索事件">
+        <select id="auditType" aria-label="事件类型"><option value="">全部类型</option></select>
+        <select id="auditScope" aria-label="作用域"><option value="">全部作用域</option></select>
+        <button type="button" id="auditRefresh" class="btn ghost sm">刷新</button>
+      </div>
+      <div class="map-meta"><span id="auditCount" class="muted"></span></div>
+      <div id="auditList">${loadingHtml('读取审计事件…')}</div>`;
+    const data = await api('/api/events?limit=1000&order=desc');
+    if (seq !== state.seq) return;
+    state.auditEvents = data.items || [];
+    const types = [...new Set(state.auditEvents.map((e) => e.type).filter(Boolean))].sort();
+    const scopes = [...new Set(state.auditEvents.map((e) => e.scope).filter(Boolean))].sort();
+    if (state.auditFilters.type && !types.includes(state.auditFilters.type)) state.auditFilters.type = '';
+    if (state.auditFilters.scope && !scopes.includes(state.auditFilters.scope)) state.auditFilters.scope = '';
+    const typeEl = $('#auditType'); const scopeEl = $('#auditScope'); const queryEl = $('#auditQuery');
+    typeEl.innerHTML = selectOptions(types, state.auditFilters.type, '全部类型');
+    scopeEl.innerHTML = selectOptions(scopes, state.auditFilters.scope, '全部作用域');
+    queryEl.value = state.auditFilters.query;
+    typeEl.addEventListener('change', () => { state.auditFilters.type = typeEl.value; renderAuditList(); });
+    scopeEl.addEventListener('change', () => { state.auditFilters.scope = scopeEl.value; renderAuditList(); });
+    queryEl.addEventListener('input', () => { state.auditFilters.query = queryEl.value; renderAuditList(); });
+    $('#auditRefresh').addEventListener('click', async () => { await refreshStatus(); await renderCurrentTab(); });
+    renderAuditList();
+  }
+
+  /* ------------------------------------------------------------------ settings */
+  async function renderImport(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('⇩ 导入', '文档导入', '上传文本类文档或粘贴文本，模型分块提取候选记忆；不会直接生效。') + loadingHtml('读取导入状态…');
+    const [stRes, modelsRes, cfgRes] = await Promise.all([
+      api('/api/import/status').catch(() => ({})),
+      api('/api/pick/models').catch(() => ({})),
+      api('/api/config').catch(() => ({})),
+    ]);
+    if (seq !== state.seq) return;
+    const importState = stRes.import || {};
+    const job = importState.job || null;
+    const running = importState.running === true;
+    const pickCfg = (cfgRes.config && cfgRes.config.pick) || {};
+    const providers = modelsRes?.models?.providers || [];
+    let modelOptions = '';
+    let hasSelected = false;
+    for (const p of providers) {
+      for (const m of (p.models || [])) {
+        const val = `${p.id}::${m.id}`;
+        const selected = pickCfg.provider === p.id && pickCfg.model === m.id;
+        if (selected) hasSelected = true;
+        modelOptions += `<option value="${esc(val)}"${selected ? ' selected' : ''}>${esc(p.name || p.id)} · ${esc(m.name || m.id)}</option>`;
+      }
+    }
+    if (!modelOptions) modelOptions = '<option value="">没有可用模型</option>';
+    view.innerHTML = viewHead('⇩ 导入', '文档导入', '上传文本类文档或粘贴文本，模型分块提取候选记忆；不会直接生效。') + `
+      <section class="card settings-card">
+        <h2>文档导入</h2>
+        <p class="hint">支持 txt / md / markdown / json / csv / html 等纯文本类文档；PDF / Word 二进制文档暂不支持。原文档会保存在 vault 的「导入文档」目录，提取结果是候选记忆，需要你在复核里确认。</p>
+        <div class="form-grid">
+          <label class="field"><span>选择文档</span><input id="importFile" type="file" accept=".txt,.md,.markdown,.json,.jsonl,.csv,.tsv,.log,.html,.htm,.yaml,.yml"></label>
+          <label class="field"><span>标题（可选）</span><input id="importTitle" type="text" maxlength="200" placeholder="默认使用文件名"></label>
+          <label class="field"><span>提取模型</span><select id="importModel">${modelOptions}</select></label>
+        </div>
+        <label class="field"><span>或直接粘贴文本</span><textarea id="importText" rows="9" placeholder="把文档内容粘贴到这里；也可以先选择文件"></textarea></label>
+        <div class="form-actions">
+          <button type="button" class="btn primary" id="importStartBtn" ${running ? 'disabled' : ''}>开始提取</button>
+          <button type="button" class="btn danger" id="importStopBtn" ${running ? '' : 'disabled'}>停止</button>
+        </div>
+        <div id="importJobStatus" class="muted small" style="white-space:pre-line;margin-top:10px"></div>
+      </section>`;
+    const fileInput = $('#importFile');
+    const statusEl = $('#importJobStatus');
+    const startBtn = $('#importStartBtn');
+    const stopBtn = $('#importStopBtn');
+    const stateLabel = (s) => ({ running: '运行中', done: '完成', failed: '失败', stopped: '已停止', interrupted: '已中断' }[s] || s || '空闲');
+    const paintJob = (j) => {
+      if (!statusEl) return;
+      if (!j) { statusEl.textContent = '还没有文档导入记录。'; return; }
+      const lines = [
+        `状态：${stateLabel(j.state)} · ${j.filename || ''}`,
+        `片段：${Number(j.doneChunks) || 0}/${Number(j.totalChunks) || 0} · 候选 ${Number(j.captured) || 0} · 去重跳过 ${Number(j.nearSkipped) || 0} · 缺证据跳过 ${Number(j.evidenceSkipped) || 0}`,
+        `模型：${j.model || '—'}`,
+      ];
+      if (j.errors && j.errors.length) lines.push(`错误：${j.errors.slice(-3).join('；')}`);
+      statusEl.textContent = lines.join('\n');
+    };
+    paintJob(job);
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      if (!/\.(txt|md|markdown|json|jsonl|csv|tsv|log|html?|xhtml|ya?ml)$/i.test(file.name)) {
+        toast('目前只支持纯文本类文档', 'warn');
+        fileInput.value = '';
+        return;
+      }
+      try {
+        let text = await file.text();
+        if (/\.(html?|xhtml)$/i.test(file.name)) {
+          const doc = new DOMParser().parseFromString(text, 'text/html');
+          text = doc.body?.innerText || doc.body?.textContent || '';
+        }
+        $('#importText').value = text;
+        if (!$('#importTitle').value.trim()) $('#importTitle').value = file.name.replace(/\.[^.]+$/, '');
+        toast(`已读取 ${file.name}`, 'success');
+      } catch (e) {
+        toast(`读取文件失败：${e.message}`, 'error');
+      }
+    });
+    startBtn.addEventListener('click', async () => {
+      const text = $('#importText').value;
+      if (!text.trim()) { toast('请先选择文档或粘贴文本', 'warn'); return; }
+      const val = $('#importModel').value;
+      if (!val) { toast('没有可用的提取模型', 'warn'); return; }
+      const [provider, model] = val.split('::');
+      const file = fileInput.files && fileInput.files[0];
+      const filename = file ? file.name : '粘贴文本.txt';
+      const title = $('#importTitle').value.trim();
+      startBtn.disabled = true;
+      try {
+        await api('/api/import/start', { method: 'POST', body: { filename, title, text, provider, model } });
+        toast('文档导入已开始', 'success');
+        await renderCurrentTab();
+      } catch (e) {
+        toast(e.message, 'error');
+        startBtn.disabled = false;
+      }
+    });
+    stopBtn.addEventListener('click', async () => {
+      try {
+        await api('/api/import/stop', { method: 'POST', body: {} });
+        toast('已请求停止', 'success');
+        await renderCurrentTab();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    if (running) {
+      const timer = setInterval(async () => {
+        if (!document.body.contains(statusEl)) { clearInterval(timer); return; }
+        try {
+          const r = await api('/api/import/status');
+          if (seq !== state.seq) { clearInterval(timer); return; }
+          const imp = r.import || {};
+          paintJob(imp.job);
+          startBtn.disabled = imp.running === true;
+          stopBtn.disabled = imp.running !== true;
+          if (!imp.running) clearInterval(timer);
+        } catch {
+          clearInterval(timer);
+        }
+      }, 1500);
+    }
+  }
+
+  /* ------------------------------------------------------------------ settings */
+  async function renderGuide(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('? 指南', '使用说明书', '每个界面、工具和开关分别做什么，都写在这里。') + `
+      <section class="card settings-card">
+        <div id="usageDoc">${loadingHtml('读取说明书…')}</div>
+      </section>`;
+    try {
+      const r = await api('/api/docs/usage');
+      if (seq !== state.seq) return;
+      $('#usageDoc').innerHTML = `<pre class="ledger-content usage-doc">${esc(r.content || '')}</pre>`;
+    } catch (e) {
+      $('#usageDoc').innerHTML = `<div class="empty">说明书读取失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  /* ------------------------------------------------------------------ settings */
+  async function saveConfig(patch, message) {
+    try {
+      await api('/api/config', { method: 'POST', body: { patch } });
+      toast(message || '配置已保存', 'success');
+      await refreshStatus();
+      await renderCurrentTab();
+    } catch (e) { toast(e.message, 'error'); }
+  }
+
+  async function renderSettings(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('⚙︎ 星坊', '配置与信任', '运行时设置保存在 SQLite 的 settings 表，重启后仍然生效；密钥与路径级别的设置需改 cordis.patch.yml 并重启 DSH。', '<button type="button" class="btn sm" id="doctorBtn">记忆体检</button>') + loadingHtml('读取配置…');
+    const [cfgRes, stRes, pickRes, sessRes, modelsRes, vaultRes, workersRes] = await Promise.all([
+      api('/api/config'),
+      api('/api/status'),
+      api('/api/pick/status').catch(() => ({})),
+      api('/api/pick/sessions').catch(() => ({})),
+      api('/api/pick/models').catch(() => ({})),
+      api('/api/vault').catch(() => ({})),
+      api('/api/pick/workers').catch(() => ({})),
+    ]);
+    if (seq !== state.seq) return;
+    state.panelConfig = cfgRes.config;
+    state.status = stRes.status || stRes;
+    renderChrome();
+    const cfg = cfgRes.config;
+    const wg = cfg.writeGate || {};
+    const decay = cfg.decay || {};
+    const dream = cfg.dream || {};
+    const capture = cfg.capture || {};
+    const briefing = cfg.briefing || {};
+    const housekeeping = cfg.housekeeping || {};
+    const vaultCfg = cfg.vault || {};
+    const pickCfg = cfg.pick || {};
+    const pickStatus = pickRes?.pick || null;
+    const pickSessions = sessRes?.items || [];
+    const pickModels = modelsRes?.models || { providers: [] };
+    const vaultStatus = vaultRes?.vault || null;
+    const pickTask = pickStatus?.task || null;
+    const pickSchedule = pickCfg.schedule || { enabled: false, hour: 23, minute: 30, mode: 'today', maxSessions: 1 };
+    const pickWorkers = workersRes?.items || [];
+    const sessionOptions = pickSessions.length
+      ? pickSessions.map((x) => `<option value="${esc(x.id)}">${esc(x.title || x.id)}</option>`).join('')
+      : '<option value="">没有可用会话</option>';
+    let modelOptions = '<option value="">自动（源会话 / 默认模型）</option>';
+    for (const p of (pickModels.providers || [])) {
+      for (const m of (p.models || [])) {
+        const val = `${p.id}::${m.id}`;
+        const sel = pickCfg.provider === p.id && pickCfg.model === m.id ? ' selected' : '';
+        modelOptions += `<option value="${esc(val)}"${sel}>${esc(p.name || p.id)} · ${esc(m.name || m.id)}</option>`;
+      }
+    }
+    const pickSummary = pickStatus
+      ? (pickStatus.running
+        ? `运行中：${esc(pickTask?.sourceTitle || pickTask?.sourceSessionId || '')} · ${esc(pickTask?.currentDay || '')} · ${Number(pickTask?.doneDays) || 0}/${Number(pickTask?.totalDays) || 0} 天 · 候选 ${Number(pickTask?.captured) || 0}`
+        : `空闲 · 上次：${esc(pickTask?.state || 'idle')}${pickTask?.finishedAt ? ' · ' + esc(fmtTime(pickTask.finishedAt)) : ''}`)
+      : '拾星服务不可用';
+    const evo = cfg.evolution || {};
+    const tuning = evo.tuning || {};
+    const bounds = evo.bounds || {};
+    const trust = Array.isArray(cfg.trustDirs) ? cfg.trustDirs : [];
+    const stats = ((stRes.status || stRes).stats) || {};
+    const rawWarnings = (stRes.status || stRes).warnings;
+    const warnings = Array.isArray(rawWarnings) ? rawWarnings : [];
+    const warningHtml = warnings.length ? `<ul class="warn-list">${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>` : '<p class="muted small" style="margin-top:6px">没有运行时告警。</p>';
+    const check = (name, checked, title, hint) => `<label class="checkfield"><input type="checkbox" name="${esc(name)}" ${checked ? 'checked' : ''}><span><b>${esc(title)}</b><small>${esc(hint)}</small></span></label>`;
+    const numField = (name, labelText, value, min, step, hint) => `<label class="field"><span>${esc(labelText)}</span><input type="number" name="${esc(name)}" value="${esc(value)}" min="${esc(min)}" step="${esc(step)}">${hint ? `<small class="muted" style="font-size:11px">${esc(hint)}</small>` : ''}</label>`;
+    const boundHint = (path) => Array.isArray(bounds[path]) ? `调优硬边界 ${bounds[path][0]}–${bounds[path][1]}` : '';
+    view.innerHTML = viewHead('⚙︎ 星坊', '配置与信任', '运行时设置保存在 SQLite 的 settings 表，重启后仍然生效；密钥与路径级别的设置需改 cordis.patch.yml 并重启 DSH。', '<button type="button" class="btn sm" id="doctorBtn">记忆体检</button>') + `
+      <section class="card settings-card">
+        <h2>运行状态</h2>
+        <p class="hint">由引擎实时报告，只读。</p>
+        <div class="stat-grid">
+          <div class="stat-card"><div class="k">数据目录</div><div class="v path-text" style="font-weight:500;font-size:11.5px">${esc(state.status.dataDir || '—')}</div></div>
+          <div class="stat-card"><div class="k">默认作用域</div><div class="v" style="font-weight:500">${esc(state.status.defaultScope || cfg.defaultScope || '—')}</div></div>
+          <div class="stat-card"><div class="k">全文检索</div><div class="v ${state.status.ftsEnabled ? 'good' : 'warnv'}">${state.status.ftsEnabled ? 'FTS 已启用' : 'FTS 不可用（回退 LIKE）'}</div></div>
+          <div class="stat-card"><div class="k">记忆总数</div><div class="v">${Number(stats.total) || 0}</div></div>
+          <div class="stat-card"><div class="k">面板地址</div><div class="v path-text" style="font-weight:500;font-size:11px">${esc(location.origin)}</div></div>
+        </div>
+        ${warningHtml}
+      </section>
+      <section class="card settings-card" id="wgCard">
+        <h2>写入门禁（安全约束）</h2>
+        <p class="hint">这些开关只影响模型/外部来源写入；人类通过面板或命令写入始终按人类权限处理。</p>
+        <div class="checklist">
+          ${check('redlineRequiresTrust', wg.redlineRequiresTrust !== false, '红线记忆仅人类/可信来源可写', '锁定（红线）记忆只允许人类或可信目录来源写入，模型不能绕过。')}
+        </div>
+        <div class="form-actions"><button type="button" class="btn primary" id="saveWgBtn">保存写入门禁</button></div>
+      </section>
+      <section class="card settings-card">
+        <h2>衰减与星梦</h2>
+        <p class="hint">衰减参数决定记忆强度 R 随时间下降的基准；星梦在更新或检索后按需整合。修改立即生效，后续检索/扫描使用新值。</p>
+        <p class="hint"><b>遗忘只降级不归档：</b>R 低于阈值时记忆转入 stale（降权待复核），永不自动归档、不删除。锁定记忆不参与衰减。</p>
+        <div class="form-grid">
+          ${numField('decay.staleR', '待复核阈值 R', decay.staleR, 0.05, 0.01, boundHint('decay.staleR'))}
+          ${numField('decay.scanIntervalMinutes', '自动衰减扫描间隔（分钟）', decay.scanIntervalMinutes, 1, 1, '')}
+          ${numField('decay.useBonusWindowDays', '使用奖励窗口（天）', decay.useBonusWindowDays, 1, 1, '')}
+          ${numField('decay.useBonusMaxMultiplier', '使用奖励倍率上限', decay.useBonusMaxMultiplier, 0.05, 0.01, '')}
+          ${numField('dream.mergeSimilarity', '星梦合并阈值（0–1）', dream.mergeSimilarity, 0.05, 0.01, boundHint('dream.mergeSimilarity'))}
+        </div>
+        <div class="form-actions"><button type="button" class="btn primary" id="saveDecayBtn">保存衰减与星梦配置</button></div>
+      </section>
+      <section class="card settings-card">
+        <h2>记忆使用与整理</h2>
+        <p class="hint">推拉混合：常驻骨架默认开启，只含少量最高优先级的已确认事实；长尾细节由模型按需检索。</p>
+        <div class="checklist">
+          ${check('briefingEnabled', briefing.enabled === true, '启用极简记忆骨架', '默认关闭。开启后系统提示只附带最多几条已确认的高优先级事实，减少“不知道自己记得什么”。')}
+          ${check('housekeepingConsolidate', housekeeping.consolidate !== false, '后台整理合并近似记忆', '清理维护时对近似重复的活跃记忆直接合并，留审计可回滚。')}
+        </div>
+        <div class="form-grid">
+          ${numField('briefing.maxChars', '骨架最大字符数', briefing.maxChars ?? 1200, 200, 100, '')}
+          ${numField('briefing.maxItems', '骨架最多条目', briefing.maxItems ?? 6, 1, 1, '')}
+          <label class="field"><span>骨架聚焦域（可选）</span><select name="briefing.domain">${selectOptions([{ value: '', label: '全部非敏感域' }, { value: 'work', label: 'work' }, { value: 'self', label: 'self' }, { value: 'other', label: 'other' }, { value: 'reference', label: 'reference' }], briefing.domain || '', null)}</select><small class="muted" style="font-size:11px">留空=全部非敏感域；选 work 只显示该域的已确认事实</small></label>
+        </div>
+        <div class="form-actions"><button type="button" class="btn primary" id="saveMemoryUseBtn">保存记忆使用配置</button></div>
+      </section>
+      <section class="card settings-card">
+        <h2>进化</h2>
+        <p class="hint">自动进化与自动调参已移除。记忆质量由提取时的语义判断与反馈闭环保证，纠错直接裁决并留审计。</p>
+      </section>
+      <section class="card settings-card" id="captureCard">
+        <h2>自动记录对话</h2>
+        <p class="hint">默认关闭。Claude / Mem0 风格语义判断：模型自己决定「未来是否有用」，不用正则信号。高置信直接生效、低置信进候选；近重复交给模型仲裁 ADD/UPDATE/NOOP 原地纠错；无每日配额，连续失败会熔断。</p>
+        <div class="checklist">
+          ${check('captureEnabled', capture.enabled === true, '启用自动记录', '高置信直接生效、低置信进候选；锁定记忆永不自动写入。')}
+          ${check('captureIncludeAssistant', capture.includeAssistant === true, '把助手回复一起交给模型', '默认关闭；助手内容只作背景，不作为用户事实。')}
+        </div>
+        <div class="form-grid">
+          <label class="field"><span>抽取模型</span><select id="captureModel"><option value="">跟随会话默认主模型</option>${(pickModels.providers || []).map((p) => (p.models || []).map((m) => {
+            const val = p.id + '::' + m.id;
+            const sel = capture.provider === p.id && capture.model === m.id ? ' selected' : '';
+            return `<option value="${esc(val)}"${sel}>${esc(p.name || p.id)} · ${esc(m.name || m.id)}</option>`;
+          }).join('')).join('')}</select><small class="muted" style="font-size:11px">默认主模型最懂上下文；也可切本地模型（如 local-qwen）</small></label>
+          ${numField('capture.modelMinChars', '最少字数', capture.modelMinChars ?? 8, 1, 1, '极小的门槛，仅防空消息浪费调用；短纠正走更低豁免')}
+          ${numField('capture.shortCorrectionChars', '短纠正豁免字数', capture.shortCorrectionChars ?? 2, 1, 1, '「不是/改成/不要」等纠正句的低门槛')}
+          ${numField('capture.minConfidence', '低置信降级阈值', capture.minConfidence ?? 0, 0, 1, '0=关闭（主模型默认）；本地小模型建议 0.5，低于此值写候选')}
+          ${numField('capture.consecutiveFailureLimit', '连续失败熔断', capture.consecutiveFailureLimit ?? 3, 1, 1, '连续失败 N 次暂停提取，成功一次清零；不设每日配额')}
+        </div>
+        <div class="form-actions"><button type="button" class="btn primary" id="saveCaptureBtn">保存自动记录配置</button></div>
+      </section>
+      <section class="card settings-card" id="vaultCard">
+        <h2>可编辑档案（Markdown 文件层）</h2>
+        <p class="hint">SQLite 仍是状态权威；这里把每条记忆同步成 Markdown 文件。可改标题、正文、标签，资料会同步回星枢；层级、状态、衰减等由引擎维护，修改文件中的状态字段会被忽略。</p>
+        <div class="checklist">
+          ${check('vaultEnabled', vaultCfg.enabled !== false, '启用文件同步', '开启后定时把记忆导出为 Markdown，并监听人工修改。')}
+        </div>
+        <div class="form-grid">
+          <label class="field"><span>档案目录（留空=数据目录下 vault）</span><input id="vaultDirInput" type="text" value="${esc(vaultCfg.dir || '')}" placeholder="例如 /path/to/vault"></label>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-card"><div class="k">当前目录</div><div class="v path-text" style="font-size:11px">${esc(vaultStatus?.dir || '—')}</div></div>
+          <div class="stat-card"><div class="k">已同步记忆</div><div class="v">${Number(vaultStatus?.files) || 0}</div></div>
+          <div class="stat-card"><div class="k">最近同步</div><div class="v" style="font-size:11px">${esc(fmtTime(vaultStatus?.lastSyncAt))}</div></div>
+        </div>
+        ${vaultStatus?.lastError ? `<p class="error-text small">上次同步错误：${esc(vaultStatus.lastError)}</p>` : ''}
+        <div class="form-actions"><button type="button" class="btn primary" id="saveVaultBtn">保存档案设置</button><button type="button" class="btn sm" id="vaultSyncBtn">立即同步</button></div>
+      </section>
+      <section class="card settings-card" id="pickCard">
+        <h2>拾星 · 整理历史对话</h2>
+        <p class="hint">另开一个工作会话，把源会话日志按天整理成候选记忆；不会直接生效。模型优先级：这里手动选的 → 源会话最近用的 → 主会话默认。工作会话会保留记录，可在下方回看。</p>
+        <p class="muted small">状态：${pickSummary}</p>
+        <div class="form-grid">
+          <label class="field"><span>源会话</span><select id="pickSession">${sessionOptions}</select></label>
+          <label class="field"><span>模型</span><select id="pickModel">${modelOptions}</select></label>
+          <label class="field"><span>合并会话 ID（逗号分隔，至少 2 个）</span><input id="pickMergeIds" type="text" placeholder="session-a,session-b"></label>
+        </div>
+        <div class="checklist">
+          ${check('pickScheduleEnabled', pickSchedule.enabled === true, '启用定时拾星', '每天到点后按下方规则自动补星（默认关闭，避免 unexpected token 消耗）。')}
+        </div>
+        <div class="form-grid">
+          ${numField('pickSchedule.hour', '小时（0-23）', pickSchedule.hour ?? 23, 0, 1, '')}
+          ${numField('pickSchedule.minute', '分钟（0-59）', pickSchedule.minute ?? 30, 0, 1, '')}
+          <label class="field"><span>模式</span><select id="pickScheduleMode">${selectOptions([{ value: 'today', label: '只补今天' }, { value: 'full', label: '继续全部历史' }], pickSchedule.mode || 'today', null)}</select></label>
+          ${numField('pickSchedule.maxSessions', '每次最多会话数', pickSchedule.maxSessions ?? 1, 1, 1, '同一天只触发一次；为避免排队过长，默认 1 个会话。')}
+        </div>
+        ${pickTask?.errors?.length ? `<p class="error-text small">${esc(pickTask.errors.slice(-3).join('；'))}</p>` : ''}
+        <div class="form-actions">
+          <button type="button" class="btn sm" id="pickSaveModelBtn">保存模型</button>
+          <button type="button" class="btn primary sm" id="pickFullBtn" ${pickStatus?.running ? 'disabled' : ''}>拾星</button>
+          <button type="button" class="btn sm" id="pickTodayBtn" ${pickStatus?.running ? 'disabled' : ''}>补星（今天）</button>
+          <button type="button" class="btn sm danger" id="pickStopBtn" ${pickStatus?.running ? '' : 'disabled'}>停止</button>
+          <button type="button" class="btn sm" id="pickSaveScheduleBtn">保存定时设置</button>
+          <button type="button" class="btn sm" id="pickMergeBtn" ${pickStatus?.running ? 'disabled' : ''}>跨会话合并</button>
+        </div>
+        <h3 style="margin-top:16px;font-size:14px">拾星工作会话（最近 ${pickWorkers.length}）</h3>
+        <div class="list">${pickWorkers.length
+          ? pickWorkers.slice(0, 20).map((w) => `<div class="mini-mem"><div class="mini-head"><b>${esc(w.title || w.id)}</b><span class="chip soft">${esc(w.status || 'running')}</span></div><div class="mini-content">${esc(w.kind || 'day')} · ${esc(w.day || '')} · 候选 ${Number(w.captured) || 0} · 模型 ${esc(w.model || '—')}</div></div>`).join('')
+          : '<div class="muted small">还没有拾星工作会话记录。</div>'}</div>
+      </section>
+      <section class="card settings-card">
+        <h2>信任目录</h2>
+        <p class="hint">信任目录内的会话/来源可写入红线记忆（仍保持锁定）并跳过非信任候选门禁。路径可以是绝对路径或相对当前工作目录的路径；请只添加你完全信任的目录。</p>
+        <div class="trust-list" id="trustList">${trust.length ? trust.map((dir) => `<div class="trust-row"><span class="path-text">${esc(dir)}</span><button type="button" class="btn sm danger" data-trust-remove="${esc(dir)}">移除</button></div>`).join('') : '<div class="muted small">尚未配置信任目录。</div>'}</div>
+        <div class="trust-add">
+          <input id="trustDirInput" type="text" placeholder="要添加的目录路径，例如 D:\\workspace\\notes">
+          <button type="button" class="btn sm" id="trustAddBtn">添加信任目录</button>
+        </div>
+      </section>
+      <section class="section">
+        <div class="note-box">
+          <b>安全说明</b><br>
+          · 写入门禁与信任目录只能由人类通过面板或 <code>/trust</code> 命令修改，模型工具无法改动；<br>
+          · <code>dataDir</code> 与 <code>ui.host</code> 属启动参数，修改它们需要编辑 profile 的 <code>cordis.patch.yml</code> 并重启 DSH；面板仅允许 <code>127.0.0.1</code> 绑定。<br>
+          · 红线记忆默认锁定，模型无法修改或墓碑化；人类需先解锁才能做降级/墓碑化。<br>
+          · 回滚历史变更会恢复变更前后的记忆快照，并为回滚本身追加审计事件。<br>
+          · 本面板仅监听本机回环地址，校验 Host/Origin，请求体上限 1MB，不提供任何跨站写入能力。
+        </div>
+      </section>`;
+
+    /* bind write gate save */
+    $('#saveWgBtn').addEventListener('click', async () => {
+      const val = (name) => $('input[name="' + name + '"]').checked;
+      await saveConfig({
+        writeGate: {
+          redlineRequiresTrust: val('redlineRequiresTrust'),
+        },
+      }, '写入门禁已保存');
+    });
+    /* bind decay save */
+    $('#saveDecayBtn').addEventListener('click', async () => {
+      const num = (name) => Number($('input[name="' + name + '"]').value);
+      await saveConfig({
+        decay: {
+          staleR: num('decay.staleR'),
+          scanIntervalMinutes: num('decay.scanIntervalMinutes'),
+          useBonusWindowDays: num('decay.useBonusWindowDays'),
+          useBonusMaxMultiplier: num('decay.useBonusMaxMultiplier'),
+        },
+        dream: { mergeSimilarity: num('dream.mergeSimilarity') },
+      }, '衰减与星梦配置已保存');
+    });
+    const doctorBtn = $('#doctorBtn');
+    if (doctorBtn) doctorBtn.addEventListener('click', async () => {
+      try {
+        const r = await api('/api/doctor');
+        const d = r.doctor || {};
+        const v = d.volume || {};
+        const hk = d.housekeeping || {};
+        const lines = [
+          `总数 ${d.total || 0} · 状态 ${JSON.stringify(d.byStatus || {})}`,
+          `证据缺失 ${d.noEvidence || 0} · 孤星 ${d.orphan || 0} · stale ${d.stale || 0} · 低衰减 ${d.lowR || 0} · 冲突 ${d.conflicts || 0}`,
+          `近 7 天检索 ${d.recall?.searches7d || 0} · 零结果 ${d.recall?.zeroResultSearches || 0} · useful/useless ${d.recall?.useful || 0}/${d.recall?.useless || 0} · 未反馈 ${d.recall?.neverUsed || 0} · 负反馈多 ${d.recall?.lowUse || 0}`,
+          `召回未使用 ${d.recall?.recalledNeverUsed || 0} · 负反馈多于正反馈 ${d.recall?.uselessMoreThanUseful || 0}${(d.recall?.zeroResultQueries || []).length ? ` · 零结果查询：${(d.recall.zeroResultQueries || []).slice(0, 5).map((x) => `${x.query}(${x.count})`).join('、')}` : ''}`,
+          `已曝光 ${d.recall?.exposedCount || 0} · 近 7 天使用 ${d.recall?.usedRecently || 0} · 使用奖励生效 ${d.recall?.bonusActive || 0}（搜到≠用了）`,
+          '',
+          '体积：',
+          `- 记忆 ${v.memories || 0} · 事件 ${v.events || 0} · 候选 ${v.candidate || 0} · 归档 ${v.archived || 0}`,
+          `- 证据 ${v.evidence || 0} · 版本快照 ${v.revisions || 0} · vault 文件 ${v.vaultFiles || 0}`,
+          '',
+          '最近清理：',
+          hk.at ? `- ${esc(hk.at)} · 证据压缩 ${hk.evidenceCompacted || 0} · 候选 stale ${hk.candidatesStaled || 0} · 候选归档 ${hk.candidatesArchived || 0} · 审计裁剪 ${hk.auditDeleted || 0}` : '- 尚未运行',
+          '',
+          '问题：',
+          ...((d.issues || []).map((i) => `- ${i.message}：${i.count}`)),
+        ];
+        if (!(d.issues || []).length) lines.push('- 暂未发现明显问题');
+        openModal('记忆体检', `<div class="modal-form"><pre class="ledger-content">${esc(lines.join('\n'))}</pre><div class="form-actions"><button type="button" class="btn primary sm" id="runHousekeepingBtn">立即清理维护</button></div></div>`, { wide: true });
+        const runBtn = $('#runHousekeepingBtn');
+        if (runBtn) runBtn.addEventListener('click', async () => {
+          try {
+            runBtn.disabled = true;
+            const h = await api('/api/housekeeping/run', { method: 'POST', body: {} });
+            toast(`清理完成：审计裁剪 ${h.housekeeping?.auditDeleted || 0} 条`, 'success');
+            await refreshStatus();
+            await renderCurrentTab();
+            doctorBtn.click();
+          } catch (e) { toast(e.message, 'error'); runBtn.disabled = false; }
+        });
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    /* bind vault save */
+    $('#saveVaultBtn').addEventListener('click', async () => {
+      await saveConfig({
+        vault: {
+          enabled: $('input[name="vaultEnabled"]').checked,
+          dir: $('#vaultDirInput').value.trim(),
+        },
+      }, '档案设置已保存');
+    });
+    $('#vaultSyncBtn').addEventListener('click', async () => {
+      try {
+        await api('/api/vault/sync', { method: 'POST', body: {} });
+        toast('档案已同步', 'success');
+        await renderCurrentTab();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    /* bind pick */
+    $('#pickSaveModelBtn').addEventListener('click', async () => {
+      const val = $('#pickModel').value;
+      let provider = '';
+      let model = '';
+      if (val) {
+        const i = val.indexOf('::');
+        provider = val.slice(0, i);
+        model = val.slice(i + 2);
+      }
+      try {
+        await api('/api/pick/model', { method: 'POST', body: { provider, model } });
+        toast(provider ? '拾星模型已保存' : '已恢复自动模型', 'success');
+        await renderCurrentTab();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    const startPick = async (mode) => {
+      const sessionId = $('#pickSession').value;
+      if (!sessionId) { toast('请选择源会话', 'warn'); return; }
+      try {
+        await api('/api/pick/start', { method: 'POST', body: { sessionId, mode } });
+        toast(mode === 'today' ? '补星已开始' : '拾星已开始', 'success');
+        await renderCurrentTab();
+      } catch (e) { toast(e.message, 'error'); }
+    };
+    $('#pickFullBtn').addEventListener('click', () => startPick('full'));
+    $('#pickTodayBtn').addEventListener('click', () => startPick('today'));
+    $('#pickStopBtn').addEventListener('click', async () => {
+      try { await api('/api/pick/stop', { method: 'POST', body: {} }); toast('已请求停止', 'success'); await renderCurrentTab(); }
+      catch (e) { toast(e.message, 'error'); }
+    });
+    $('#pickSaveScheduleBtn').addEventListener('click', async () => {
+      const num = (name) => Number($('input[name="' + name + '"]').value);
+      await saveConfig({
+        pick: {
+          ...pickCfg,
+          schedule: {
+            enabled: $('input[name="pickScheduleEnabled"]').checked,
+            hour: num('pickSchedule.hour'),
+            minute: num('pickSchedule.minute'),
+            mode: $('#pickScheduleMode').value,
+            maxSessions: num('pickSchedule.maxSessions'),
+          },
+        },
+      }, '定时拾星设置已保存');
+    });
+    $('#pickMergeBtn').addEventListener('click', async () => {
+      const value = $('#pickMergeIds').value.trim();
+      if (!value) { toast('请填写至少两个会话 ID', 'warn'); return; }
+      try {
+        await api('/api/pick/merge', { method: 'POST', body: { sessionIds: value } });
+        toast('跨会话合并已开始', 'success');
+        await renderCurrentTab();
+      } catch (e) { toast(e.message, 'error'); }
+    });
+    $('#saveMemoryUseBtn').addEventListener('click', async () => {
+      const num = (name) => Number($('input[name="' + name + '"]').value);
+      await saveConfig({
+        briefing: {
+          enabled: $('input[name="briefingEnabled"]').checked,
+          maxChars: num('briefing.maxChars'),
+          maxItems: num('briefing.maxItems'),
+          domain: $('select[name="briefing.domain"]').value,
+        },
+        housekeeping: {
+          ...housekeeping,
+          consolidate: $('input[name="housekeepingConsolidate"]').checked,
+        },
+      }, '记忆使用配置已保存');
+    });
+    /* bind capture save */
+    $('#saveCaptureBtn').addEventListener('click', async () => {
+      const num = (name) => Number($('input[name="' + name + '"]').value);
+      const modelVal = $('#captureModel').value || '';
+      const [provider, model] = modelVal ? modelVal.split('::') : ['', ''];
+      await saveConfig({
+        capture: {
+          enabled: $('input[name="captureEnabled"]').checked,
+          provider: provider || '',
+          model: model || '',
+          modelMinChars: num('capture.modelMinChars'),
+          shortCorrectionChars: num('capture.shortCorrectionChars'),
+          minConfidence: num('capture.minConfidence'),
+          consecutiveFailureLimit: num('capture.consecutiveFailureLimit'),
+          includeAssistant: $('input[name="captureIncludeAssistant"]').checked,
+        },
+      }, '自动记录配置已保存');
+    });
+    /* bind trust dirs */
+    for (const btn of $$('[data-trust-remove]', $('#trustList'))) {
+      btn.addEventListener('click', async () => {
+        const dir = btn.getAttribute('data-trust-remove');
+        if (!window.confirm('确认移除信任目录：' + dir + '？')) return;
+        const next = trust.filter((x) => x !== dir);
+        await saveConfig({ trustDirs: next }, '信任目录已移除');
+      });
+    }
+    $('#trustAddBtn').addEventListener('click', async () => {
+      const input = $('#trustDirInput');
+      const dir = input.value.trim();
+      if (!dir) { toast('请输入目录路径', 'warn'); return; }
+      if (trust.includes(dir)) { toast('该目录已在信任列表中', 'warn'); return; }
+      await saveConfig({ trustDirs: [...trust, dir] }, '已添加信任目录');
+    });
+  }
+
+  /* ------------------------------------------------------------------ global events */
+  document.addEventListener('click', (e) => {
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    if (t.closest('#uiModeBtn')) { toggleUiMode(); return; }
+    if (t.closest('[data-close-modal]')) { closeModal(); return; }
+    if (t.closest('[data-close-drawer]')) { closeDrawer(); return; }
+    const memEl = t.closest('[data-open-memory]');
+    if (memEl) {
+      e.preventDefault();
+      const id = memEl.getAttribute('data-open-memory');
+      if (id) openDrawer(id);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      const modal = $('#modalRoot'); const drawer = $('#drawerRoot');
+      if (modal && !modal.classList.contains('hidden')) { closeModal(); return; }
+      if (drawer && !drawer.classList.contains('hidden')) closeDrawer();
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      const t = e.target;
+      if (t instanceof Element && t.matches('[data-open-memory][role="button"]')) {
+        e.preventDefault();
+        openDrawer(t.getAttribute('data-open-memory'));
+      }
+    }
+  });
+
+  window.addEventListener('hashchange', route);
+
+  /* ------------------------------------------------------------------ boot */
+  (async function boot() {
+    await refreshStatus();
+    route();
+  })();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Xingshu Memory",
+    "description": "Pull-mode long-term memory: stability-based decay, trust gates, redline locking, persistent facts and a local panel.",
+    "detail": "docs/DETAIL.md"
+  }
+}

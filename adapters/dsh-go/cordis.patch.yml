@@ -1,0 +1,6 @@
+# dsh-go / 手机端宿主沿用桌面同一份配置；面板只监听回环地址。
+# 若 dsh-go 使用独立 profile，请把下面的 insert 行加入它的 cordis patch，勿重复插入同一 id。
+- insert:
+    - id: memory-xingshu
+      name: 'dsh-memory-xingshu'
+      config: {}

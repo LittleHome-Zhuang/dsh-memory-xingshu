@@ -1,0 +1,8 @@
+# dsh-memory-xingshu bundle patch: inserts the 星枢 memory host plugin into the
+# profile roster. Install with the DSH plugin manager (`install_bundle` on this
+# directory) and do NOT insert this row again in the profile patch: a duplicate
+# id crashes the loader.
+- insert:
+    - id: memory-xingshu
+      name: 'dsh-memory-xingshu'
+      config: {}

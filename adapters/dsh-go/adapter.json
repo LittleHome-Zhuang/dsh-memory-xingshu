@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "xingshu-memory",
+  "name": "星枢记忆",
+  "kind": "webview-panel",
+  "description": "以 dsh-go 内置 WebView 打开 DSH 宿主上的星枢记忆本地面板，复用同一份 SQLite 与 HTTP API。",
+  "webview": {
+    "url": "http://127.0.0.1:{ui.port}",
+    "defaultPort": 4399,
+    "defaultUrl": "http://127.0.0.1:4399",
+    "cleartextAllowedHosts": ["127.0.0.1", "localhost"],
+    "allowFileAccess": false,
+    "allowMixedContent": false
+  },
+  "health": {
+    "url": "http://127.0.0.1:{ui.port}/api/health",
+    "method": "GET",
+    "expectField": "ok",
+    "expectValue": true
+  },
+  "navigation": {
+    "mode": "hash",
+    "tabs": [
+      { "id": "starmap", "label": "星图", "icon": "✶", "hash": "#/starmap" },
+      { "id": "memories", "label": "星册", "icon": "≡", "hash": "#/memories" },
+      { "id": "review", "label": "待审", "icon": "✓", "hash": "#/review" },
+      { "id": "almanac", "label": "星历", "icon": "↻", "hash": "#/almanac" },
+      { "id": "audit", "label": "审计", "icon": "⌕", "hash": "#/audit" },
+      { "id": "settings", "label": "星坊", "icon": "⚙︎", "hash": "#/settings" }
+    ]
+  },
+  "offline": {
+    "retryIntervalMs": 3000,
+    "maxRetryDelayMs": 15000,
+    "hint": "无法连接记忆面板服务，请确认 DSH 正在运行且手机与宿主在同一台设备上（面板只监听 127.0.0.1）。"
+  },
+  "security": {
+    "loopbackOnly": true,
+    "noAuth": true,
+    "note": "面板仅绑定 127.0.0.1，不带跨站请求；禁止把地址改写为局域网/公网 IP。WebView 需允许 localhost cleartext。"
+  },
+  "runtime": {
+    "sharedEngine": true,
+    "requiresHostPlugin": "dsh-memory-xingshu",
+    "requiresNode": ">=22.5",
+    "storage": "shared SQLite on host"
+  },
+  "verification": {
+    "status": "convention-only",
+    "note": "本文件为约定式配置，需按 dsh-go 实际加载契约与真机 WebView 验证后调整。"
+  }
+}

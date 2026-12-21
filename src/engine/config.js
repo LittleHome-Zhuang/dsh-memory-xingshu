@@ -1,0 +1,262 @@
+import { homedir } from 'node:os'
+import { resolve, join } from 'node:path'
+import { MemoryError, ERROR_CODES } from './errors.js'
+import { deepMerge, deepClone } from './util.js'
+
+/**
+ * 星枢配置默认值（简化版）。
+ * - 无 tier 分层：层级字段仅在数据库保留兼容旧数据，代码不再使用。
+ * - 无自动归档：decay 只做遗忘降级(stale)+排序，归档只由显式操作产生。
+ * - 无提案/调参/自动进化：星梦直接裁决；纠错原地 supersede。
+ * - T0 由 redline（锁定 + 仅人类 + 召回加权）表达。
+ */
+export const DEFAULT_CONFIG = {
+  dataDir: '',
+  defaultScope: 'workspace:default',
+  decay: {
+    staleR: 0.5,
+    scanIntervalMinutes: 30,
+    useBonusWindowDays: 14,
+    useBonusMaxMultiplier: 2,
+    // spaced：明确 useful 才重置衰减起点；legacy：始终以 lastVerifiedAt 为起点。
+    reviewMode: 'spaced',
+    // 留存度地板：纯时间流逝不会把 R 压到 0（永不归零，只降排序）。
+    minRetention: 0.02,
+  },
+  dream: {
+    // 近重复判定阈值（直接合并/纠错用），不再生成提案。
+    mergeSimilarity: 0.6,
+  },
+  // 对话自动记录：Claude/Mem0 风格语义判断，主模型默认，可切本地模型。
+  capture: {
+    enabled: false,
+    provider: '',
+    model: '',
+    modelMinChars: 8,
+    shortCorrectionChars: 2,
+    minConfidence: 0,
+    consecutiveFailureLimit: 3,
+    modelTimeoutMs: 120000,
+    modelMaxTokens: 1200,
+    modelMaxInputChars: 24000,
+    includeAssistant: false,
+  },
+  housekeeping: {
+    enabled: true,
+    intervalMinutes: 720,
+    auditDays: 180,
+    candidateStaleDays: 30,
+    candidateArchiveDays: 90,
+    compactEvidence: true,
+  },
+  // 常驻骨架：锁定的红线记忆 + persistent + 高置信 active，默认开启。
+  briefing: {
+    enabled: true,
+    maxChars: 1200,
+    maxItems: 6,
+    domain: '',
+    rerank: { enabled: true, feedback: true },
+    dedupe: true,
+  },
+  vault: { enabled: true, dir: '' },
+  pick: {
+    provider: '',
+    model: '',
+    direct: false,
+    maxTranscriptChars: 120000,
+    schedule: { enabled: false, hour: 23, minute: 30, mode: 'today', maxSessions: 1 },
+  },
+  // 仅保留红线来源约束；其余信任门项随 tier/提案一并删除。
+  writeGate: {
+    redlineRequiresTrust: true,
+  },
+  ui: { enabled: true, host: '127.0.0.1', port: 4399 },
+  trustDirs: [],
+  localModel: {
+    autoStart: true,
+    dir: '',
+    script: 'start.sh',
+    host: '127.0.0.1',
+    port: 8080,
+    waitMs: 45000,
+    pollMs: 500,
+  },
+  audit: { enabled: true },
+}
+
+/** 面板/运行时允许修改的顶层配置键。 */
+export const EDITABLE_TOP_KEYS = Object.freeze([
+  'defaultScope', 'decay', 'dream', 'capture', 'housekeeping', 'briefing',
+  'vault', 'pick', 'writeGate', 'ui', 'trustDirs', 'localModel', 'audit',
+])
+
+export function getPath(obj, path) {
+  return String(path).split('.').reduce((acc, key) => (acc === undefined || acc === null ? undefined : acc[key]), obj)
+}
+
+export function setPath(obj, path, value) {
+  const keys = String(path).split('.')
+  let cursor = obj
+  for (let i = 0; i < keys.length - 1; i += 1) {
+    const key = keys[i]
+    if (cursor[key] === null || typeof cursor[key] !== 'object') cursor[key] = {}
+    cursor = cursor[key]
+  }
+  cursor[keys[keys.length - 1]] = value
+  return obj
+}
+
+export function resolveDataDir(config) {
+  const raw = config?.dataDir || ''
+  if (!raw) return join(homedir(), '.dsh', 'xingshu-memory')
+  if (raw === '~') return homedir()
+  if (raw.startsWith('~/') || raw.startsWith('~\\')) return resolve(homedir(), raw.slice(2))
+  return resolve(raw)
+}
+
+function fail(message) {
+  throw new MemoryError(ERROR_CODES.CONFIG_INVALID, message)
+}
+
+function assertBoolean(value, name) {
+  if (typeof value !== 'boolean') fail(`${name} 必须是布尔值`)
+}
+
+function assertNumber(value, name, { min, max, exclusiveMin = false, exclusiveMax = false, integer = false } = {}) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${name} 必须是有限数字`)
+  if (integer && !Number.isInteger(value)) fail(`${name} 必须是整数`)
+  if (min !== undefined) {
+    if (exclusiveMin ? value <= min : value < min) fail(`${name} 必须${exclusiveMin ? '大于' : '不小于'} ${min}`)
+  }
+  if (max !== undefined) {
+    if (exclusiveMax ? value >= max : value > max) fail(`${name} 必须${exclusiveMax ? '小于' : '不大于'} ${max}`)
+  }
+}
+
+export function validateConfig(config) {
+  if (!config || typeof config !== 'object') fail('配置必须是对象')
+  if (typeof config.dataDir !== 'string') fail('dataDir 必须是字符串')
+  if (typeof config.defaultScope !== 'string' || !config.defaultScope.trim()) fail('defaultScope 不能为空')
+  const scope = config.defaultScope.trim()
+  if (!/^(global|workspace:[^:]+|session:[^:]+|[A-Za-z0-9._-]+)(:[^:]+)?$/.test(scope)) fail('defaultScope 格式非法')
+
+  const { decay, dream, writeGate, ui, capture } = config
+  assertNumber(decay.staleR, 'decay.staleR', { min: 0, max: 1, exclusiveMin: true, exclusiveMax: true })
+  assertNumber(decay.scanIntervalMinutes, 'decay.scanIntervalMinutes', { min: 1 })
+  assertNumber(decay.useBonusWindowDays, 'decay.useBonusWindowDays', { min: 1 })
+  assertNumber(decay.useBonusMaxMultiplier, 'decay.useBonusMaxMultiplier', { min: 1 })
+  if (!['legacy', 'spaced'].includes(decay.reviewMode)) fail('decay.reviewMode 只允许 legacy / spaced')
+  assertNumber(decay.minRetention, 'decay.minRetention', { min: 0, max: 1 })
+  assertNumber(dream.mergeSimilarity, 'dream.mergeSimilarity', { min: 0, max: 1, exclusiveMin: true, exclusiveMax: true })
+
+  for (const key of Object.keys(DEFAULT_CONFIG.writeGate)) assertBoolean(writeGate[key], `writeGate.${key}`)
+
+  const { vault, pick, housekeeping } = config
+  if (!housekeeping || typeof housekeeping !== 'object' || Array.isArray(housekeeping)) fail('housekeeping 必须是对象')
+  assertBoolean(housekeeping.enabled, 'housekeeping.enabled')
+  assertNumber(housekeeping.intervalMinutes, 'housekeeping.intervalMinutes', { min: 30, max: 10080, integer: true })
+  assertNumber(housekeeping.auditDays, 'housekeeping.auditDays', { min: 30, max: 3650, integer: true })
+  assertNumber(housekeeping.candidateStaleDays, 'housekeeping.candidateStaleDays', { min: 1, max: 365, integer: true })
+  assertNumber(housekeeping.candidateArchiveDays, 'housekeeping.candidateArchiveDays', { min: 2, max: 730, integer: true })
+  if (housekeeping.candidateArchiveDays <= housekeeping.candidateStaleDays) fail('candidateArchiveDays 必须大于 candidateStaleDays')
+  assertBoolean(housekeeping.compactEvidence, 'housekeeping.compactEvidence')
+
+  if (!config.briefing || typeof config.briefing !== 'object' || Array.isArray(config.briefing)) fail('briefing 必须是对象')
+  const briefing = config.briefing
+  assertBoolean(briefing.enabled, 'briefing.enabled')
+  assertNumber(briefing.maxChars, 'briefing.maxChars', { min: 200, max: 4000, integer: true })
+  assertNumber(briefing.maxItems, 'briefing.maxItems', { min: 1, max: 20, integer: true })
+  if (typeof briefing.domain !== 'string') fail('briefing.domain 必须是字符串')
+  if (briefing.domain && !['global', 'self', 'family', 'work', 'social', 'health', 'finance', 'reference', 'other'].includes(briefing.domain)) fail('briefing.domain 非法')
+  if (!briefing.rerank || typeof briefing.rerank !== 'object' || Array.isArray(briefing.rerank)) fail('briefing.rerank 必须是对象')
+  assertBoolean(briefing.rerank.enabled, 'briefing.rerank.enabled')
+  assertBoolean(briefing.rerank.feedback, 'briefing.rerank.feedback')
+  assertBoolean(briefing.dedupe, 'briefing.dedupe')
+
+  if (!vault || typeof vault !== 'object' || Array.isArray(vault)) fail('vault 必须是对象')
+  assertBoolean(vault.enabled, 'vault.enabled')
+  if (typeof vault.dir !== 'string') fail('vault.dir 必须是字符串')
+  if (!pick || typeof pick !== 'object' || Array.isArray(pick)) fail('pick 必须是对象')
+  if (typeof pick.provider !== 'string' || typeof pick.model !== 'string') fail('pick.provider/model 必须是字符串')
+  assertBoolean(pick.direct, 'pick.direct')
+  assertNumber(pick.maxTranscriptChars, 'pick.maxTranscriptChars', { min: 500, max: 120000, integer: true })
+  const schedule = pick.schedule || {}
+  assertBoolean(schedule.enabled, 'pick.schedule.enabled')
+  assertNumber(schedule.hour, 'pick.schedule.hour', { min: 0, max: 23, integer: true })
+  assertNumber(schedule.minute, 'pick.schedule.minute', { min: 0, max: 59, integer: true })
+  if (!['today', 'full'].includes(schedule.mode)) fail('pick.schedule.mode 只允许 today / full')
+  assertNumber(schedule.maxSessions, 'pick.schedule.maxSessions', { min: 1, max: 20, integer: true })
+
+  if (!capture || typeof capture !== 'object' || Array.isArray(capture)) fail('capture 必须是对象')
+  assertBoolean(capture.enabled, 'capture.enabled')
+  if (typeof capture.provider !== 'string' || typeof capture.model !== 'string') fail('capture.provider/model 必须是字符串')
+  assertNumber(capture.modelMinChars, 'capture.modelMinChars', { min: 1, max: 500, integer: true })
+  assertNumber(capture.shortCorrectionChars, 'capture.shortCorrectionChars', { min: 1, max: 500, integer: true })
+  assertNumber(capture.minConfidence, 'capture.minConfidence', { min: 0, max: 1 })
+  assertNumber(capture.consecutiveFailureLimit, 'capture.consecutiveFailureLimit', { min: 1, max: 100, integer: true })
+  assertNumber(capture.modelTimeoutMs, 'capture.modelTimeoutMs', { min: 1000, max: 600000, integer: true })
+  assertNumber(capture.modelMaxTokens, 'capture.modelMaxTokens', { min: 100, max: 32000, integer: true })
+  assertNumber(capture.modelMaxInputChars, 'capture.modelMaxInputChars', { min: 1000, max: 200000, integer: true })
+  assertBoolean(capture.includeAssistant, 'capture.includeAssistant')
+
+  assertBoolean(ui.enabled, 'ui.enabled')
+  if (typeof ui.host !== 'string') fail('ui.host 必须是字符串')
+  if (ui.host !== '127.0.0.1') fail('ui.host 只允许 127.0.0.1')
+  assertNumber(ui.port, 'ui.port', { min: 0, max: 65535, integer: true })
+
+  if (!Array.isArray(config.trustDirs)) fail('trustDirs 必须是字符串数组')
+  for (const dir of config.trustDirs) if (typeof dir !== 'string' || !dir.trim()) fail('trustDirs 每一项必须是非空字符串')
+
+  if (!config.localModel || typeof config.localModel !== 'object' || Array.isArray(config.localModel)) fail('localModel 必须是对象')
+  assertBoolean(config.localModel.autoStart, 'localModel.autoStart')
+  if (typeof config.localModel.dir !== 'string') fail('localModel.dir 必须是字符串')
+  if (typeof config.localModel.script !== 'string') fail('localModel.script 必须是字符串')
+  if (typeof config.localModel.host !== 'string') fail('localModel.host 必须是字符串')
+  assertNumber(config.localModel.port, 'localModel.port', { min: 1, max: 65535, integer: true })
+  assertNumber(config.localModel.waitMs, 'localModel.waitMs', { min: 1000, max: 600000, integer: true })
+  assertNumber(config.localModel.pollMs, 'localModel.pollMs', { min: 100, max: 5000, integer: true })
+
+  if (!config.audit || typeof config.audit !== 'object' || Array.isArray(config.audit)) fail('audit 必须是对象')
+  assertBoolean(config.audit.enabled, 'audit.enabled')
+
+  return config
+}
+
+export function normalizeConfig(raw = {}) {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) fail('配置必须是对象')
+  const merged = deepMerge(DEFAULT_CONFIG, raw)
+  merged.trustDirs = Array.isArray(raw.trustDirs) ? [...raw.trustDirs] : []
+  merged.defaultScope = String(merged.defaultScope || 'workspace:default').trim()
+  merged.ui.host = merged.ui.host === 'localhost' ? '127.0.0.1' : merged.ui.host
+  // 剥离已废弃配置键（tier 分层 / 提案 / 调参 / decay 归档阈值 / 旧 writeGate 项）。
+  if (merged.capture && typeof merged.capture === 'object') delete merged.capture.tier
+  if (merged.decay && typeof merged.decay === 'object') {
+    // 只保留 DEFAULT_CONFIG.decay 中声明的键，剥离所有已删/未知子键（含旧 tuning 对象）。
+    for (const key of Object.keys(merged.decay)) {
+      if (!(key in DEFAULT_CONFIG.decay)) delete merged.decay[key]
+    }
+  }
+  if (merged.writeGate && typeof merged.writeGate === 'object') {
+    for (const dead of ['candidateForModel', 'candidateForUntrusted', 't0RequiresTrust', 't0RequiresApproval', 'tombstoneRequiresApproval', 'dreamRequiresApproval', 'conflictProposal']) delete merged.writeGate[dead]
+  }
+  delete merged.evolution
+  if (merged.pick && typeof merged.pick === 'object') {
+    merged.pick.schedule = {
+      ...(DEFAULT_CONFIG.pick.schedule || {}),
+      ...(merged.pick.schedule && typeof merged.pick.schedule === 'object' ? merged.pick.schedule : {}),
+    }
+  }
+  return validateConfig(merged)
+}
+
+export function applyConfigPatch(current, patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('配置补丁必须是对象')
+  for (const key of Object.keys(patch)) if (!EDITABLE_TOP_KEYS.includes(key)) fail(`配置项 ${key} 不允许在运行时修改`)
+  const cleaned = {}
+  for (const key of EDITABLE_TOP_KEYS) if (patch[key] !== undefined) cleaned[key] = patch[key]
+  return cleaned
+}
+
+export function cloneDefaultConfig() {
+  return deepClone(DEFAULT_CONFIG)
+}

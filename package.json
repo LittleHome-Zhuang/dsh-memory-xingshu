@@ -1,0 +1,77 @@
+{
+  "name": "dsh-memory-xingshu",
+  "version": "0.3.0",
+  "private": true,
+  "description": "星枢（dsh-memory-xingshu）：DSH 长期记忆插件——拉模式检索、基于稳定期的遗忘、信任门、红线锁定、持久事实与本地面板。",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./engine": "./src/engine/service.js",
+    "./icon": "./icon.svg",
+    "./locale/*": "./locale/*.json",
+    "./package.json": "./package.json",
+    "./client": "./client.js"
+  },
+  "files": [
+    "src",
+    "locale",
+    "docs",
+    "adapters",
+    "scripts",
+    "test",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "assets",
+    "client.js"
+  ],
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "test:runner": "node --test test/*.test.js",
+    "demo": "node scripts/demo.mjs"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "slots"
+      ],
+      "external": [
+        "react"
+      ]
+    }
+  },
+  "dshGo": {
+    "v": 1,
+    "title": {
+      "zh": "星枢记忆",
+      "en": "Xingshu Memory"
+    },
+    "icon": "sparkle",
+    "contributes": {
+      "panels": [
+        {
+          "id": "xingshu",
+          "title": {
+            "zh": "星枢记忆",
+            "en": "Xingshu Memory"
+          },
+          "icon": "sparkle",
+          "placement": [
+            "session.tab",
+            "chat.panel"
+          ]
+        }
+      ]
+    },
+    "assets": "assets"
+  },
+  "license": "MIT"
+}
