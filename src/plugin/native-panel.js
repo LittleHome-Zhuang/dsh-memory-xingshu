@@ -91,7 +91,7 @@ function navRow(active) {
     type: 'actions',
     items: [
       item('星图', 'home'), item('星册', 'memories'),
-      item('候选', 'proposals'), item('星坊', 'workshop'), item('说明', 'guide'),
+      item('星坊', 'workshop'), item('说明', 'guide'),
     ],
   }
 }
@@ -143,7 +143,6 @@ export function installNativePanel(ctx, service, getConfig) {
     const st = service.status(humanCtx())
     const stats = st.stats || {}
     const statusCount = stats.byStatus || {}
-    const pending = Number(stats.pendingProposals || 0)
     let stars = []
     try {
       stars = service.listForContext(humanCtx(), { limit: 2000, includeArchived: true })
@@ -159,7 +158,7 @@ export function installNativePanel(ctx, service, getConfig) {
     const featured = map?.featuredId ? (stars.find((m) => m.id === map.featuredId) || null) : null
     const starItems = [...stars]
       .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
-      .slice(0, 10)
+      .slice(0, 5)
       .map((m) => listItem(
         `${m.id === featured?.id ? '★ ' : ''}${m.title || m.content}`,
         `${STATUS_TEXT[m.status] || m.status} · R ${Number(m.R || 0).toFixed(2)}`,
@@ -171,11 +170,6 @@ export function installNativePanel(ctx, service, getConfig) {
       title: '星枢记忆 · 快捷',
       children: [
         navRow('home'),
-        {
-          type: 'callout',
-          text: '这是输入框上方的轻量入口：星图是快照，适合快速看重力和待办。完整星海、拖拽缩放与交互详情，请从「全部功能 → 星枢记忆 插件面板」打开。',
-          tone: 'info',
-        },
         map ? {
           type: 'image',
           src: map.asset,
@@ -199,7 +193,7 @@ export function installNativePanel(ctx, service, getConfig) {
             ]
           : []),
         actionsRow([
-          { label: '候选记忆', action: 'open-proposals', icon: 'todo' },
+          { label: '待确认候选', action: 'open-candidates', icon: 'todo' },
           ...(featured ? [{ label: '看这条', action: { id: 'open-memory', args: { id: featured.id } }, icon: 'book' }] : []),
           { label: '换一颗', action: 'next-star', icon: 'sparkle' },
           { label: '写入记忆', action: 'open-write', icon: 'add' },
@@ -217,21 +211,11 @@ export function installNativePanel(ctx, service, getConfig) {
           children: [
             { type: 'metric', label: '记忆总数', value: String(stats.total ?? 0) },
             { type: 'metric', label: '活跃', value: String(statusCount.active ?? 0), tone: 'good' },
-            
-          ],
-        },
-        {
-          type: 'keyValue',
-          items: [
-            ['候选', String(statusCount.candidate ?? 0)],
-            ['过时', String(statusCount.stale ?? 0)],
-            ['已归档', String(statusCount.archived ?? 0)],
-            ['默认作用域', st.defaultScope || '—'],
           ],
         },
         {
           type: 'callout',
-          text: '模型写入会先进候选，需要人类确认；锁定红线写入即生效。',
+          text: `候选 ${statusCount.candidate ?? 0} · 过时 ${statusCount.stale ?? 0} · 已归档 ${statusCount.archived ?? 0}。模型写入会先进候选，需要人类确认；锁定红线写入即生效。`,
           tone: 'info',
         },
       ].filter(Boolean),
@@ -505,23 +489,6 @@ export function installNativePanel(ctx, service, getConfig) {
     }
   }
 
-  function proposalsView() {
-    // 提案机制已移除：这里只显示候选记忆
-    const items = service.listMemories({ status: 'candidate', limit: 40 })
-    const rows = items.length
-      ? items.map((m) => [textCard(m)]).flat()
-      : [callout('没有待确认的候选记忆。', 'good')]
-    return {
-      title: '候选记忆',
-      sections: [
-        navRow('候选'),
-        { type: 'text', text: '提案机制已移除；冲突裁决、合并与降级由引擎直接完成并留审计。', tone: 'muted' },
-        ...rows,
-      ],
-    }
-  }
-
-
   function workshopView() {
     const st = service.status(humanCtx())
     const cap = getConfig().capture || {}
@@ -771,14 +738,13 @@ export function installNativePanel(ctx, service, getConfig) {
           type: 'list',
           items: [
             listItem('星图', '星图 PNG 快照；换一颗切换高亮星；看这条打开选中记忆'),
-            listItem('星册', '搜索、写入、确认、归档、锁定、升降级每条记忆'),
-            listItem('候选', '自动记录和拾星产生的候选记忆'),
+            listItem('星册', '搜索、写入、按状态筛「候选」、确认、归档、锁定、升降级'),
             listItem('星坊', '自动记录、拾星最近会话、合并整理、档案同步、体检、清理'),
           ],
         },
         {
           type: 'callout',
-          text: '证据只在面板审核时可见；模型工具读取记忆时绝不会返回证据。自动来源没有证据会被跳过或提示。',
+          text: '证据只在面板审核时可见，模型工具读取记忆时绝不会返回证据；自动来源已不要求保存证据原话。',
           tone: 'warn',
         },
         {
@@ -806,7 +772,6 @@ export function installNativePanel(ctx, service, getConfig) {
       case 'write': return writeView()
       case 'memory': return memoryView()
       case 'edit': return editView()
-      case 'proposals': return proposalsView()
       case 'workshop': return workshopView()
       case 'pickworkers': return pickWorkersView()
       case 'pickmerge': return pickMergeView()
@@ -857,7 +822,7 @@ export function installNativePanel(ctx, service, getConfig) {
       'back-memories': () => go({ tab: 'memories', openId: '' }),
       'open-memories': () => go({ tab: 'memories', openId: '' }),
       'open-write': () => go({ tab: 'write', openId: '' }),
-      'open-proposals': () => go({ tab: 'proposals' }),
+      'open-candidates': () => go({ tab: 'memories', status: 'candidate', query: '', scope: '', page: 0, openId: '' }),
       'open-workshop': () => go({ tab: 'workshop' }),
       'open-events': () => go({ tab: 'events' }),
       'open-audit': () => go({ tab: 'audit' }),

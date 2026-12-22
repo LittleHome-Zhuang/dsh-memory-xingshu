@@ -1,6 +1,6 @@
 # 手机本机 DSH 安装指南（dsh-go 本机模式）
 
-本指南用于把 `dsh-memory-xingshu`（0.3.0）装进**手机本机运行的 DSH**。
+本指南用于把 `dsh-memory-xingshu`（0.4.0）装进**手机本机运行的 DSH**。
 电脑上的 DSH 与手机上的 DSH 各用各的记忆库，两边数据**不互相同步**。
 
 ## 前置条件
@@ -18,21 +18,21 @@
 
 ## 1. 把安装包传到手机
 
-安装包在电脑上：`D:\dsh-workspace\dist\dsh-memory-xingshu-0.3.0.tgz`
-（另有按文件夹打包的 `dsh-memory-xingshu-0.3.0.zip`）。
+安装包在电脑上：`D:\dsh-workspace\dist\dsh-memory-xingshu-0.4.0.tgz`
+（另有按文件夹打包的 `dsh-memory-xingshu-0.4.0.zip`，也可直接从 GitHub 仓库拉取源码）。
 
 可选方式：
 
 - **USB / adb**（Android）：
 
   ```sh
-  adb push D:\dsh-workspace\dist\dsh-memory-xingshu-0.3.0.tgz /sdcard/Download/
+  adb push D:\dsh-workspace\dist\dsh-memory-xingshu-0.4.0.tgz /sdcard/Download/
   ```
 
   然后在手机 Ubuntu 终端把它拷进 Linux 目录（dsh-go 若挂载了共享存储，通常是 `/sdcard` 或 `/mnt/sdcard`，以实际为准）：
 
   ```sh
-  cp /sdcard/Download/dsh-memory-xingshu-0.3.0.tgz ~/
+  cp /sdcard/Download/dsh-memory-xingshu-0.4.0.tgz ~/
   ```
 
 - **手机浏览器下载 / 文件管理器**：把 tgz 传到手机「下载」目录，再在 Ubuntu 终端里从共享存储复制。
@@ -48,7 +48,7 @@
   在手机 Ubuntu 终端：
 
   ```sh
-  curl -O http://<电脑IP>:8000/dsh-memory-xingshu-0.3.0.tgz
+  curl -O http://<电脑IP>:8000/dsh-memory-xingshu-0.4.0.tgz
   ```
 
   （电脑防火墙需放行 8000；只需要临时开启，传完关闭。）
@@ -57,7 +57,7 @@
 
 ```sh
 mkdir -p ~/dsh-bundles/dsh-memory-xingshu
-tar -xzf ~/dsh-memory-xingshu-0.3.0.tgz -C ~/dsh-bundles/dsh-memory-xingshu --strip-components=1
+tar -xzf ~/dsh-memory-xingshu-0.4.0.tgz -C ~/dsh-bundles/dsh-memory-xingshu --strip-components=1
 ls ~/dsh-bundles/dsh-memory-xingshu/package.json
 ```
 
@@ -87,13 +87,15 @@ ls ~/dsh-bundles/dsh-memory-xingshu/package.json
    期望返回 `{"ok":true,...}`。
 3. 默认数据目录在手机上的 `~/.dsh/xingshu-memory`（即 `dataDir` 缺省值）。
    面板与工具都指向这份本地库，不与电脑的 `C:\Users\45432\.dsh\xingshu-memory` 共享。
+   若从 0.3.0 的 `dsh-memory-xingxi` 升级，可先停用旧插件，再把 `~/.dsh/xingxi-memory`
+   软链或移动到 `~/.dsh/xingshu-memory`，即可沿用原有记忆库。
 
 ## 5. 常见问题
 
 - **端口 4399 已被占用**：面板会启动失败但不影响记忆工具。
-  可在 `~/.dsh/xingshu-memory/config.json` 里设置 `"ui":{"port":4400}`（`config.json`
+  可在 `~/.dsh/xingshu-memory/memory-config.json` 里设置 `"ui":{"port":4400}`（`memory-config.json`
   不存在时新建该目录与文件），或在 profile 里给插件行的 config 覆盖 `ui.port`，
-  然后重启 DSH / 重载插件。面板只监听 `127.0.0.1`，不要改成 `0.0.0.0`。
+   然后重启 DSH / 重载插件。面板只监听 `127.0.0.1`，不要改成 `0.0.0.0`。
 - **`node:sqlite` 不可用**：说明该 DSH 宿主的 Node 低于 22.5 或未带 SQLite 模块。
   升级/重装 dsh-go 自带的 Node 后再安装本插件；插件零第三方依赖，不需要 `npm install`。
 - **安装后当前会话看不到新工具**：新建一个会话；已有会话的工具清单不刷新。
