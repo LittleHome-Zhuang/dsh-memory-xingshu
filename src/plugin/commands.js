@@ -84,6 +84,14 @@ const MEMORY_HELP = [
   '  housekeeping                             立即清理维护（压缩证据/老化候选/裁剪审计）',
   '  guide                                    快速使用说明（完整版在面板「指南」页）',
   '  capture on|off|status                    自动记录对话（候选，默认关闭）',
+  '  graph [--layer semantic|provenance] [--root <记忆/实体id>] [--scope <scope>]  认知图谱（节点/边/统计）',
+  '  profile [--scope <scope>] [--rebuild]    认知画像（偏好/目标/规则/节奏的派生视图）',
+  '  edges [list|confirm|drop] [--layer semantic] [--id <边id>]  关系边查看/人工确认/删除',
+  '  reflect [--dry-run] [--scope <scope>]    立即运行反思（产出候选经验，不直接生效）',
+  '  experience [list|promote <id> [--effect briefing:prefer|router:relevance-boost]|drop <id>]  经验库（人类审核晋升为规则）',
+  '  rules [list|pause|resume|retire <规则id>]  规则库（权重 EMA、熔断、暂停/恢复/退役）',
+  '  proactive [status|list|pause|resume|confirm <id>|answer <id> <done|dismissed|accepted|acted|useless|snooze>]  主动引擎',
+  '  router <查询词>                          检索路由诊断（规则/一跳/候选打分轨迹）',
   '  pick [start|today|stop|status|workers|merge] [--session id] [--sessions a,b] 拾星：整理/合并历史会话',
   '  recap                                   给出记忆卡/日记路径（不直接灌正文）',
   '  help                                     本帮助',
@@ -393,6 +401,139 @@ export function buildCommands(service, getConfig, panelUrl) {
           return { kind: 'success', text: `${action === 'add' ? (result.added ? '已添加' : '已存在') : (result.removed ? '已移除' : '未找到')} 可信来源目录。当前：\n${(result.trustDirs ?? []).map((d) => `- ${d}`).join('\n') || '（空）'}` }
         }
         throw new MemoryError('VALIDATION', '用法：/memory trust list | add <目录> | remove <目录>')
+      }
+      case 'graph': {
+        const g = service.cognitionGraph({ root: flags.root ? String(flags.root) : '', layer: flags.layer === 'provenance' ? 'provenance' : 'semantic', scope: flags.scope ? String(flags.scope) : undefined }, ctx)
+        const st = g.stats || {}
+        return {
+          kind: 'success',
+          text: [
+            `星图（${g.layer}）：记忆节点 ${st.memoryNodes ?? 0} · 实体节点 ${st.entityNodes ?? 0} · 边 ${st.edges ?? 0}（active ${st.active ?? 0} / candidate ${st.candidates ?? 0}）`,
+            ...g.nodes.slice(0, 12).map((n) => `- [${n.kind}] ${n.id} ${truncate(n.label || '', 50)}`),
+            g.nodes.length > 12 ? `… 其余 ${g.nodes.length - 12} 个节点请在面板查看` : '',
+          ].filter(Boolean).join('\n'),
+        }
+      }
+      case 'profile': {
+        const p = service.profile({ scope: flags.scope ? String(flags.scope) : undefined, rebuild: flags.rebuild === true || flags.rebuild === 'true' }, ctx)
+        if (!p) return { kind: 'success', text: '认知画像未启用或无内容。' }
+        return { kind: 'success', text: `${p.text || '（画像暂无文本，可能还没有足够的 active 记忆）'}\n（派生视图 scope=${p.scope || flags.scope || '-'}，items=${Array.isArray(p.items) ? p.items.length : 0}；可在面板重建，撤回来源记忆即零残留）` }
+      }
+      case 'edges': {
+        const action = String(positionals[0] ?? 'list').toLowerCase()
+        const edgeId = positionals[1] || flags.id
+        if (action === 'list') {
+          const rows = service.edges({ op: 'list', layer: flags.layer ? String(flags.layer) : undefined, limit: Number(flags.limit) || 30 }, ctx)
+          return { kind: 'success', text: rows.length ? rows.map((e) => `[${e.id}] ${e.layer || '-'} ${e.predicate} ${e.fromKind}:${e.fromId} → ${e.toKind}:${e.toValue || e.toId}（${e.status}，conf=${e.confidence}）`).join('\n') : '暂无关系边。' }
+        }
+        if (action === 'confirm') {
+          if (!edgeId) throw new MemoryError('VALIDATION', '用法：/memory edges confirm <边id>')
+          const e = service.edges({ op: 'confirm', id: String(edgeId) }, ctx)
+          return { kind: 'success', text: `已确认关系边 [${e.id}] ${e.predicate}（${e.status}）` }
+        }
+        if (action === 'drop') {
+          if (!edgeId) throw new MemoryError('VALIDATION', '用法：/memory edges drop <边id>')
+          const e = service.edges({ op: 'drop', id: String(edgeId) }, ctx)
+          return { kind: 'success', text: `已删除关系边 [${edgeId}]` }
+        }
+        throw new MemoryError('VALIDATION', '用法：/memory edges [list|confirm|drop] ...')
+      }
+      case 'reflect': {
+        const r = service.runReflect({ scope: flags.scope ? String(flags.scope) : undefined, dryRun: flags['dry-run'] === true || flags['dry-run'] === 'true', trigger: 'command' }, ctx)
+        if (r?.ran === false) return { kind: 'success', text: `反思未运行：${r.reason || '已禁用或熔断'}` }
+        const created = r?.created ?? r?.experiences ?? []
+        return {
+          kind: 'success',
+          text: [
+            `反思完成${flags['dry-run'] ? '（干跑，不落库）' : ''}：新经验 ${created.length ?? 0} 条`,
+            ...(Array.isArray(created) ? created.slice(0, 8).map((e) => `- ${typeof e === 'string' ? e : `${e.title || e.id}（${e.experienceType || e.kind || 'experience'}）`}`) : []),
+            '经验默认进入 candidate，需人类 /memory experience promote <id> 晋升为规则后才生效。',
+          ].filter(Boolean).join('\n'),
+        }
+      }
+      case 'experience': {
+        const action = String(positionals[0] ?? 'list').toLowerCase()
+        const expId = positionals[1] || flags.id
+        if (action === 'list') {
+          const rows = service.experiences({}, ctx)
+          return { kind: 'success', text: rows.length ? rows.map((e) => `[${e.id}] ${e.title || ''} · ${e.status} · ${e.meta?.experienceType || '-'} · 证据 ${(e.meta?.evidence || []).length}`).join('\n') : '暂无经验。' }
+        }
+        if (action === 'promote') {
+          if (!expId) throw new MemoryError('VALIDATION', '用法：/memory experience promote <id> [--effect briefing:prefer]')
+          const r = service.promoteExperience(String(expId), { effect: flags.effect ? String(flags.effect) : undefined }, ctx)
+          return { kind: 'success', text: `已晋升为规则 [${r.rule.id}] ${r.rule.title} · effect=${r.rule.meta?.effect || '-'} · weight=${r.rule.meta?.weight}` }
+        }
+        if (action === 'drop') {
+          if (!expId) throw new MemoryError('VALIDATION', '用法：/memory experience drop <id>')
+          const r = service.dropExperience(String(expId), {}, ctx)
+          return { kind: 'success', text: `已撤回经验 [${expId}]，级联暂停规则 ${(r.pausedRules || r.rules || []).length} 条` }
+        }
+        throw new MemoryError('VALIDATION', '用法：/memory experience [list|promote <id>|drop <id>]')
+      }
+      case 'rules': {
+        const action = String(positionals[0] ?? 'list').toLowerCase()
+        const ruleId = positionals[1] || flags.id
+        if (action === 'list') {
+          const rows = service.rules({}, ctx)
+          return { kind: 'success', text: rows.length ? rows.map((r) => `[${r.id}] ${truncate(r.title || '', 40)} · ${r.meta?.ruleStatus || r.meta?.status || 'active'} · weight=${r.meta?.weight ?? '-'} · effect=${r.meta?.effect || '-'} · ${r.meta?.ruleStatusBy || ''}`).join('\n') : '暂无规则。' }
+        }
+        if (['pause', 'resume', 'retire', 'suspend'].includes(action)) {
+          if (!ruleId) throw new MemoryError('VALIDATION', `用法：/memory rules ${action} <规则id>`)
+          const r = service.ruleAction(String(ruleId), action, {}, ctx)
+          return { kind: 'success', text: `规则 [${ruleId}] 已 ${action} → ${r.rule?.meta?.ruleStatus || r.rule?.status || '已更新'}` }
+        }
+        throw new MemoryError('VALIDATION', '用法：/memory rules [list|pause|resume|retire <id>]')
+      }
+      case 'proactive': {
+        const action = String(positionals[0] ?? 'status').toLowerCase()
+        const itemId = positionals[1] || flags.id
+        if (action === 'status') {
+          const st = service.proactiveStatus({}, ctx)
+          return {
+            kind: 'success',
+            text: [
+              `主动引擎：${st.enabled ? '开' : '关'} · ${st.paused ? `已暂停（${st.fuse?.reason || '人工/熔断'}）` : '运行中'}`,
+              `事项：待确认 ${st.counts?.pending ?? 0} · 排队 ${st.counts?.queued ?? 0} · 已投递 ${st.counts?.delivered ?? 0} · 已回答 ${st.counts?.answered ?? 0} · 过期 ${st.counts?.expired ?? 0}`,
+              `目标 ${st.counts?.goals ?? 0} 个 · 默认最高主动级 A${st.defaultMaxInitiative ?? 2} · 静默时段 ${st.quietHours && st.quietHours.start ? `${st.quietHours.start}-${st.quietHours.end}` : '无'}`,
+              ...(st.next || []).slice(0, 5).map((n) => `- [${n.dueAt ? new Date(n.dueAt).toISOString() : '-'}] ${n.title || n.goalId}`),
+            ].join('\n'),
+          }
+        }
+        if (action === 'list') {
+          const rows = service.proactiveList({ status: flags.status ? String(flags.status) : undefined }, ctx)
+          return { kind: 'success', text: rows.length ? rows.map((i) => `[${i.id}] ${i.payload?.title || i.goalId} · ${i.status} · A${i.level} · ${i.createdAt}`).join('\n') : '暂无主动事项。' }
+        }
+        if (action === 'pause' || action === 'resume') {
+          const st = action === 'pause' ? service.proactive.pause({ reason: 'command' }) : service.proactive.resume({})
+          return { kind: 'success', text: `主动引擎已${action === 'pause' ? '暂停' : '恢复'}（paused=${st.paused}）` }
+        }
+        if (action === 'confirm') {
+          if (!itemId) throw new MemoryError('VALIDATION', '用法：/memory proactive confirm <事项id>')
+          const r = service.proactiveConfirm(String(itemId), ctx)
+          return { kind: 'success', text: `已确认主动事项 [${itemId}] → ${r.item?.status}` }
+        }
+        if (action === 'answer') {
+          if (!itemId) throw new MemoryError('VALIDATION', '用法：/memory proactive answer <事项id> <done|dismissed|accepted|acted|useless|snooze>')
+          const response = String(positionals[2] || flags.response || 'done')
+          const r = service.proactiveAnswer(String(itemId), { response, note: flags.note ? String(flags.note) : '' }, ctx)
+          return { kind: 'success', text: `已记录回应 ${response} → 事项 [${itemId}] ${r.item?.status}${r.positive === true ? '（正向）' : r.positive === false ? '（负向，已回流反馈与规则权重）' : '（稍后提醒）'}` }
+        }
+        throw new MemoryError('VALIDATION', '用法：/memory proactive [status|list|pause|resume|confirm <id>|answer <id> <回应>]')
+      }
+      case 'router': {
+        const query = positionals.join(' ').trim()
+        if (!query) throw new MemoryError('VALIDATION', '用法：/memory router <查询词>')
+        const d = service.routerDiag(query, { scope: flags.scope ? String(flags.scope) : undefined, limit: Number(flags.limit) || 8 }, ctx)
+        const trace = d.trace || {}
+        const results = d.results || []
+        return {
+          kind: 'success',
+          text: [
+            `路由诊断：「${query}」· 结果 ${results.length} 条 · 规则加权 ${trace.ruleBoost ?? trace.boosts?.length ?? 0} · 一跳扩展 ${trace.expanded ?? 0}`,
+            ...(d.rules || trace.rules || []).slice(0, 5).map((r) => `- 规则 ${r.id} ${truncate(r.title || '', 40)} hit=${r.hit || '-'} boost=${r.boost ?? '-'}`),
+            ...results.slice(0, 8).map((m) => `  [${m.id}] ${truncate(m.title || '', 52)} · score=${m.router?.score ?? m.score ?? '-'}${m.router?.via ? ` · via=${m.router.via}` : ''}`),
+          ].join('\n'),
+        }
       }
       default:
         throw new MemoryError('VALIDATION', `未知子命令：${sub}。输入 /memory help 查看用法。`)

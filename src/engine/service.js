@@ -11,6 +11,10 @@ import { normalizeDomain, normalizeSensitivity, sensitivityForDomain, inferDomai
 import { normalizeSubject, memorySubject, canonicalFact, SUBJECT_TAG } from './attribution.js'
 import { auditPersonaLeak, writeAuditReport } from './audit.js'
 import { normalizeValidity, VALIDITY_META_KEYS } from './validity.js'
+import { Cognition } from './cognition.js'
+import { Router } from './router.js'
+import { Reflector } from './reflector.js'
+import { Proactive } from './proactive.js'
 
 const DEFAULT_CONTROL = Object.freeze({
   paused: false, fused: false, pausedScopes: [], reason: '', fusedReason: '', pausedAt: null, consecutiveErrors: 0,
@@ -123,6 +127,12 @@ export class MemoryService {
       ledger: this.ledger,
       now,
     })
+    // 统一引擎层（0.4.0 四引擎）：共享同一 store / 可见性 / 有效期 / 熔断 / 回滚 / 事件留痕。
+    this.cognition = new Cognition({ store: this.store, getConfig: () => this.configManager.get(), now })
+    this.router = new Router({ store: this.store, cognition: this.cognition, getConfig: () => this.configManager.get(), now })
+    this.reflector = new Reflector({ store: this.store, getConfig: () => this.configManager.get(), ledger: this.ledger, now })
+    this.proactive = new Proactive({ store: this.store, getConfig: () => this.configManager.get(), reflector: this.reflector, ledger: this.ledger, now })
+    this.proactiveTimer = null
     if (startTimer) this.start()
   }
 
@@ -156,6 +166,10 @@ export class MemoryService {
       clearInterval(this.timer)
       this.timer = null
     }
+    if (this.proactiveTimer) {
+      clearInterval(this.proactiveTimer)
+      this.proactiveTimer = null
+    }
     if (!this.started || this.store.closed) return
     const minutes = Math.max(1, Number(this.config.decay?.scanIntervalMinutes) || 30)
     this.timer = setInterval(() => {
@@ -166,6 +180,21 @@ export class MemoryService {
       }
     }, minutes * 60000)
     if (typeof this.timer.unref === 'function') this.timer.unref()
+    try {
+      if (this.config.proactive?.enabled !== false) {
+        const tickMinutes = Math.min(60, Math.max(1, Number(this.config.proactive?.tickMinutes) || 5))
+        this.proactiveTimer = setInterval(() => {
+          try {
+            this.runProactiveTick({ now: this.now() })
+          } catch (error) {
+            this._warn(`主动引擎周期扫描失败：${error?.message ?? error}`)
+          }
+        }, tickMinutes * 60000)
+        if (typeof this.proactiveTimer.unref === 'function') this.proactiveTimer.unref()
+      }
+    } catch (error) {
+      this._warn(`主动引擎定时器启动失败：${error?.message ?? error}`)
+    }
   }
 
   close() {
@@ -173,6 +202,10 @@ export class MemoryService {
     if (this.timer) {
       clearInterval(this.timer)
       this.timer = null
+    }
+    if (this.proactiveTimer) {
+      clearInterval(this.proactiveTimer)
+      this.proactiveTimer = null
     }
     try { this.store.close() } catch { /* ignore */ }
   }
@@ -286,7 +319,7 @@ export class MemoryService {
     const ctx = this._context(context)
     const resolvedScope = scope === undefined || scope === null || scope === '' || scope === '*' ? undefined : this._resolveScope(scope, ctx)
     if (resolvedScope) this._assertVisibleScope(resolvedScope, ctx)
-    return this.store.search({
+    const options = {
       query, scope: resolvedScope, domain, includeSensitive, limit,
       // 人类可以通过命令检索候选/待复核；模型只能把 active 记忆当事实使用。
       includeUnverified: ctx.human,
@@ -295,7 +328,19 @@ export class MemoryService {
       now: ctx.now,
       // 有效期历史查询：显式目标时刻；只改变生效过滤，不改变 status 可见性（stale 仍不对模型开放）。
       validAt,
-    })
+    }
+    // L2 Router（0.4.0）：FTS/短词检索 → 语义边一跳扩展 → active 规则 router 加权。
+    // router.enabled=false 时与 0.3.0 行为完全一致（直通 store.search）。
+    try {
+      if (this.config.router?.enabled !== false) {
+        const scopes = resolvedScope ? [resolvedScope] : this._visibleScopes(ctx)
+        const out = this.router.search({ ...options, scopes, source: ctx.source })
+        return out.results
+      }
+    } catch (error) {
+      this._warn(`Router 检索失败，已回退直通检索：${error?.message ?? error}`)
+    }
+    return this.store.search(options)
   }
 
   read(id, context = {}, options = {}) {
@@ -475,6 +520,7 @@ export class MemoryService {
     }
     if (!result.duplicate) {
       this._safeRewrite(scope, { now: ctx.now })
+      this._onMemoryChanged(result.memory.id, { reason: 'remember', now: ctx.now })
       if (!ctx.quiet && (model || source === 'model:tool')) {
         this.runEvolution({ trigger: 'tool-write', scope, now: ctx.now })
       }
@@ -519,6 +565,17 @@ export class MemoryService {
       result = { memory: this.store.applyNegativeFeedback(memoryId, { kind, actor: human ? 'human' : source, reason, sessionId: ctx.sessionId, source, now: ctx.now, approved: false }), direct: true }
     }
     this._safeRewrite(row.scope, { now: ctx.now })
+    // L4：规则权重自适应（人工确认/useful 正向；wrong/outdated/useless 负向）；负反馈触发画像重算。
+    try {
+      if (row.kind === 'rule' || this._kindOf(row) === 'rule') {
+        this.reflector.applyRuleOutcome(memoryId, { positive: kind === 'confirmed' || kind === 'useful', now: ctx.now })
+      }
+      if (['wrong', 'outdated', 'useless'].includes(kind) && this.config.cognition?.recomputeOn?.includes('negative-feedback') !== false) {
+        this.cognition.recomputeProfile(row.scope, { reason: 'negative-feedback', now: ctx.now })
+      }
+    } catch (error) {
+      this._warn(`反馈后重算失败：${error?.message ?? error}`)
+    }
     if (human) this.runEvolution({ trigger: 'human-feedback', scope: row.scope, now: ctx.now })
     return result
   }
@@ -537,10 +594,12 @@ export class MemoryService {
       if (!human) throw new MemoryError(ERROR_CODES.TOMBSTONE_HUMAN_ONLY, '硬遗忘（墓碑化）仅人类可执行')
       const memory = this.store.tombstone(memoryId, { actor: 'human', reason: reason || '', now: ctx.now, requireSnapshot: true })
       this._safeRewrite(row.scope, { now: ctx.now })
+      this._onMemoryChanged(memoryId, { reason: 'tombstone', now: ctx.now })
       return { memory, hard: true }
     }
     const memory = this.store.archive(memoryId, { actor: human ? 'human' : ctx.model ? 'model' : ctx.source, reason: reason || '', now: ctx.now })
     this._safeRewrite(row.scope, { now: ctx.now })
+    this._onMemoryChanged(memoryId, { reason: 'archive', now: ctx.now })
     return { memory, hard: false }
   }
 
@@ -567,6 +626,7 @@ export class MemoryService {
       case 'confirm': {
         memory = this.store.confirm(memoryId, { actor, source: ctx.source, sessionId: ctx.sessionId, now })
         this._safeRewrite(row.scope, { now })
+        this._onMemoryChanged(memoryId, { reason: 'confirm', now })
         return memory
       }
       case 'activate': memory = this.store.activate(memoryId, { actor, now }); break
@@ -588,6 +648,9 @@ export class MemoryService {
       default: throw new MemoryError(ERROR_CODES.VALIDATION, `未知记忆操作：${action}`)
     }
     this._safeRewrite(memory?.scope ?? row.scope, { now })
+    if (['revise', 'activate', 'archive', 'restore', 'stale', 'tombstone'].includes(action)) {
+      this._onMemoryChanged(memoryId, { reason: action, now })
+    }
     return memory
   }
 
@@ -805,6 +868,7 @@ export class MemoryService {
     for (const change of result.appliedChanges) if (change.scope) affected.add(change.scope)
     for (const proposal of result.proposals) if (proposal.scope) affected.add(proposal.scope)
     for (const sc of affected) this._safeRewrite(sc, { now: ts })
+    this._reconcileEvolution(result, ts)
     return result
   }
 
@@ -818,6 +882,14 @@ export class MemoryService {
       result = this.evolution.rollback(change.id, { actor, now: ts })
     }
     if (change.scope) this._safeRewrite(change.scope, { now: ts })
+    // 回滚是 L4 的失败信号之一：重算画像/规则权重。
+    try {
+      if (change.scope && this.config.cognition?.profile?.enabled !== false) {
+        this.cognition.recomputeProfile(change.scope, { reason: 'rollback', now: ts })
+      }
+      const rollbackId = result?.memory?.id || result?.restored?.id || change.memoryId || null
+      if (rollbackId) this._onMemoryChanged(rollbackId, { reason: 'rollback', now: ts })
+    } catch (error) { this._warn(`回滚后重算失败：${error?.message ?? error}`) }
     return result
   }
 
@@ -844,6 +916,265 @@ export class MemoryService {
 
   lineage(options = {}) {
     return this.store.lineage(options)
+  }
+
+  /* ------------------------------------------------------- unified engines */
+
+  _rawMeta(row) {
+    if (!row) return {}
+    if (row.meta && typeof row.meta === 'object') return row.meta
+    try { return JSON.parse(row.meta || '{}') || {} } catch { return {} }
+  }
+
+  _kindOf(row) {
+    const meta = this._rawMeta(row)
+    if (meta.kind) return meta.kind
+    const m = /记忆类:([a-z]+)/.exec(String(row.tags || ''))
+    return m ? m[1] : ''
+  }
+
+  /**
+   * 统一变更钩子（L3 重算引擎）：记忆被创建/修订/撤回后，增量更新语义边，
+   * 重算受影响 scope 的画像，并触发 L4 的来源撤回级联。幂等；失败只告警不影响主流程。
+   */
+  _onMemoryChanged(memoryId, { reason = 'updated', now } = {}) {
+    try {
+      if (!this.store || this.store.closed) return
+      const ts = now ?? this.now()
+      const row = this.store.getRawRow(String(memoryId))
+      if (!row) return
+      const sc = row.scope
+      const removed = ['tombstone', 'archive', 'tombstoned', 'archived'].includes(String(row.status)) || ['tombstone', 'archive'].includes(reason)
+      if (this.config.cognition?.enabled !== false) {
+        try {
+          if (removed) this.cognition.onMemoryChanged(String(memoryId), { reason: 'archived', now: ts })
+          else { this.cognition.indexMemory(String(memoryId), { now: ts }); this.cognition.onMemoryChanged(String(memoryId), { reason, now: ts }) }
+        } catch (error) { this._warn(`认知重算失败：${error?.message ?? error}`) }
+        const recomputeOn = this.config.cognition?.recomputeOn
+        const shouldProfile = removed || !Array.isArray(recomputeOn) || recomputeOn.length === 0
+          || reason === 'archive' || reason === 'tombstone' || reason === 'remember' || reason === 'revise'
+          || reason === 'restore' || recomputeOn.includes(reason)
+          || ['merge', 'withdraw', 'negative-feedback', 'supersede'].includes(reason)
+        if (shouldProfile && this.config.cognition?.profile?.enabled !== false) {
+          try { this.cognition.recomputeProfile(sc, { reason, now: ts }) } catch (error) { this._warn(`画像重算失败：${error?.message ?? error}`) }
+        }
+      }
+      try { this.reflector.onMemoryChanged(String(memoryId), { reason, now: ts }) } catch (error) { this._warn(`反思级联失败：${error?.message ?? error}`) }
+    } catch (error) {
+      this._warn(`统一变更钩子失败：${error?.message ?? error}`)
+    }
+  }
+
+  _reconcileEvolution(result, ts) {
+    try {
+      if (!result || !Array.isArray(result.appliedChanges) || !result.appliedChanges.length) return
+      const scopes = new Set()
+      for (const change of result.appliedChanges) {
+        if (change?.scope) scopes.add(change.scope)
+        const type = String(change?.type || '')
+        if (type === 'merge' || type === 'archive' || type === 'stale' || type === 'supersede') {
+          for (const id of change.affectedIds || change.memoryIds || change.removedIds || []) this._onMemoryChanged(id, { reason: type, now: ts })
+          if (change.memoryId) this._onMemoryChanged(change.memoryId, { reason: type, now: ts })
+        }
+      }
+      for (const sc of scopes) {
+        try { this.cognition.recomputeProfile(sc, { reason: 'merge', now: ts }) } catch { /* ignore */ }
+      }
+    } catch (error) {
+      this._warn(`进化后重算失败：${error?.message ?? error}`)
+    }
+  }
+
+  /* -------------------------------------------------- L2/L3/L4/L5 facade */
+
+  routerDiag(query, options = {}, context = {}) {
+    const ctx = this._context(context)
+    const scope = options.scope ? this._resolveScope(options.scope, ctx) : undefined
+    if (scope) this._assertVisibleScope(scope, ctx)
+    return this.router.diagnose(query, {
+      scope, domain: options.domain, includeSensitive: options.includeSensitive === true,
+      includeUnverified: ctx.human, context: { sessionId: ctx.sessionId, workspaceScope: ctx.workspaceScope },
+      source: ctx.source, now: ctx.now, limit: options.limit ?? 8,
+    })
+  }
+
+  cognitionGraph({ root, layer = 'semantic', scope } = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = scope ? [this._assertVisibleScope(this._resolveScope(scope, ctx), ctx)] : this._visibleScopes(ctx)
+    return this.cognition.graph({ root, layer, scopes, now: ctx.now })
+  }
+
+  profile({ scope, rebuild = false } = {}, context = {}) {
+    const ctx = this._context(context)
+    const sc = scope ? this._resolveScope(scope, ctx) : ctx.workspaceScope
+    this._assertVisibleScope(sc, ctx)
+    const cached = !rebuild ? this.cognition.getProfile(sc) : null
+    if (cached) return cached
+    return this.cognition.recomputeProfile(sc, { reason: rebuild ? 'manual-rebuild' : 'read', now: ctx.now })
+  }
+
+  edges({ op = 'list', ...options } = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = options.scope ? [this._assertVisibleScope(this._resolveScope(options.scope, ctx), ctx)] : this._visibleScopes(ctx)
+    if (op === 'list') return this.store.listEdges({ ...options, scopes, layer: options.layer, scope: undefined })
+    if (op === 'confirm') {
+      if (!ctx.human) throw new MemoryError(ERROR_CODES.VALIDATION, '关系确认仅人类（面板/命令）可执行')
+      const edge = this.store.getEdge(String(options.id))
+      if (!edge) throw new MemoryError(ERROR_CODES.NOT_FOUND, `关系不存在：${options.id}`)
+      if (!scopes.includes(edge.scope)) throw new MemoryError(ERROR_CODES.SCOPE_FORBIDDEN, `当前上下文不可见 scope：${edge.scope}`)
+      const updated = this.store.upsertEdge({ id: edge.id, scope: edge.scope, fromKind: edge.fromKind, fromId: edge.fromId, predicate: edge.predicate, toKind: edge.toKind, toId: edge.toId, toValue: edge.toValue, confidence: Math.max(Number(edge.confidence) || 0.6, 0.9), status: 'active', sourceRefs: edge.sourceRefs, validFrom: edge.validFrom, validUntil: edge.validUntil, exceptionOf: edge.exceptionOf }, { now: ctx.now })
+      this.store.recordEvent('cognition', { action: 'edge-confirmed', edgeId: edge.id, actor: 'human' }, { scope: edge.scope, time: ctx.now })
+      return updated
+    }
+    if (op === 'drop') {
+      if (!ctx.human) throw new MemoryError(ERROR_CODES.VALIDATION, '关系删除仅人类（面板/命令）可执行')
+      const edge = this.store.getEdge(String(options.id))
+      if (!edge) throw new MemoryError(ERROR_CODES.NOT_FOUND, `关系不存在：${options.id}`)
+      if (!scopes.includes(edge.scope)) throw new MemoryError(ERROR_CODES.SCOPE_FORBIDDEN, `当前上下文不可见 scope：${edge.scope}`)
+      const r = this.store.deleteEdge(edge.id, { now: ctx.now })
+      this.store.recordEvent('cognition', { action: 'edge-dropped', edgeId: edge.id, actor: 'human' }, { scope: edge.scope, time: ctx.now })
+      return r
+    }
+    throw new MemoryError(ERROR_CODES.VALIDATION, `未知关系操作：${op}`)
+  }
+
+  runReflect({ scope, since, dryRun = false, trigger = 'manual', now, scopes } = {}, context = {}) {
+    const ctx = this._context(context)
+    const ts = now ?? ctx.now
+    let resolvedScope = scope
+    let resolvedScopes = scopes
+    if (scope) resolvedScope = this._assertVisibleScope(this._resolveScope(scope, ctx), ctx)
+    if (!resolvedScopes) resolvedScopes = resolvedScope ? [resolvedScope] : this._visibleScopes(ctx)
+    if (trigger === 'manual' && !ctx.human && !dryRun) {
+      // 模型可触发（只产 candidate），不直接生效；与自动调度同一证据门。
+    }
+    const result = this.reflector.run({ scope: resolvedScope, scopes: resolvedScopes, since, dryRun, trigger, now: ts })
+    return result
+  }
+
+  experiences(options = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = options.scope ? [this._resolveScope(options.scope, ctx)] : this._visibleScopes(ctx)
+    return this.reflector.experiences({ scope: options.scope, scopes, includeInactive: options.includeInactive !== false })
+  }
+
+  promoteExperience(id, options = {}, context = {}) {
+    const ctx = this._context(context)
+    if (!ctx.human) throw new MemoryError(ERROR_CODES.VALIDATION, '经验晋升仅人类（面板/命令）可执行')
+    const exp = this.store.getMemory(String(id))
+    if (!exp) throw new MemoryError(ERROR_CODES.NOT_FOUND, `经验不存在：${id}`)
+    if (!this._visibleScopes(ctx).includes(exp.scope)) throw new MemoryError(ERROR_CODES.SCOPE_FORBIDDEN, `当前上下文不可见 scope：${exp.scope}`)
+    const result = this.reflector.promoteExperience(String(id), { ...options, actor: 'human', now: ctx.now })
+    if (result?.rule?.id) this._onMemoryChanged(result.rule.id, { reason: 'rule-promoted', now: ctx.now })
+    return result
+  }
+
+  dropExperience(id, options = {}, context = {}) {
+    const ctx = this._context(context)
+    if (!ctx.human) throw new MemoryError(ERROR_CODES.VALIDATION, '丢弃经验仅人类（面板/命令）可执行')
+    const result = this.reflector.dropExperience(String(id), { reason: options.reason || '', actor: 'human', now: ctx.now })
+    this.reflector.cascadeFromSource(String(id), { now: ctx.now })
+    return result
+  }
+
+  rules(options = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = options.scope ? [this._resolveScope(options.scope, ctx)] : this._visibleScopes(ctx)
+    return this.reflector.rules({ scope: options.scope, scopes })
+  }
+
+  ruleAction(id, action, payload = {}, context = {}) {
+    const ctx = this._context(context)
+    if (!ctx.human) throw new MemoryError(ERROR_CODES.VALIDATION, '规则启停仅人类（面板/命令）可执行')
+    const rule = this.store.getMemory(String(id))
+    if (!rule) throw new MemoryError(ERROR_CODES.NOT_FOUND, `规则不存在：${id}`)
+    if (!this._visibleScopes(ctx).includes(rule.scope)) throw new MemoryError(ERROR_CODES.SCOPE_FORBIDDEN, `当前上下文不可见 scope：${rule.scope}`)
+    const map = { pause: 'suspendRule', resume: 'resumeRule', retire: 'retireRule' }
+    if (!map[action]) throw new MemoryError(ERROR_CODES.VALIDATION, `未知规则动作：${action}`)
+    return this.reflector[map[action]](String(id), { actor: 'human', now: ctx.now })
+  }
+
+  proactiveTick(options = {}, context = {}) {
+    const ctx = this._context(context)
+    const ts = options.now ?? ctx.now
+    const scopes = options.scopes || this._visibleScopes(ctx)
+    return this.proactive.tick({ now: ts, scope: options.scope, scopes, event: options.event || null })
+  }
+
+  runProactiveTick({ now, scope, scopes, event } = {}) {
+    const ts = now ?? this.now()
+    let reflect = null
+    try { reflect = this.maybeRunScheduledReflect(ts) } catch (error) { this._warn(`定时反思失败：${error?.message ?? error}`) }
+    const allScopes = scopes || this.store.listScopes()
+    let tick = null
+    try { tick = this.proactive.tick({ now: ts, scope, scopes: allScopes, event: event || null }) } catch (error) { this._warn(`主动引擎扫描失败：${error?.message ?? error}`) }
+    return { tick, reflect }
+  }
+
+  maybeRunScheduledReflect(ts = this.now()) {
+    const cfg = this.config.reflector
+    if (!cfg || cfg.enabled === false) return null
+    if (this.reflector.fuseState({ now: ts }).fused || this.reflector.fuseState({ now: ts }).paused) return null
+    const st = this.store.getSetting('reflect:lastRunAt', 0)
+    const last = Number(st) || 0
+    const sched = cfg.schedule || {}
+    const hour = Math.max(0, Math.min(23, Number(sched.hour) || 0))
+    const minute = Math.max(0, Math.min(59, Number(sched.minute) || 0))
+    const d = new Date(ts)
+    const due = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, minute, 0, 0).getTime()
+    if (due > ts) return null
+    if (last >= due) return null
+    return this.runReflect({ trigger: 'schedule', now: ts, scopes: this.store.listScopes() })
+  }
+
+  proactiveStatus(options = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = options.scope ? [this._resolveScope(options.scope, ctx)] : this._visibleScopes(ctx)
+    return this.proactive.status({ scopes, now: ctx.now })
+  }
+
+  proactiveList(options = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = options.scope ? [this._resolveScope(options.scope, ctx)] : this._visibleScopes(ctx)
+    return this.proactive.list({ scopes, status: options.status, now: ctx.now })
+  }
+
+  proactiveDeliver(options = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = options.scope ? [this._resolveScope(options.scope, ctx)] : this._visibleScopes(ctx)
+    return this.proactive.deliver({ channel: options.channel || 'facade', scopes, sessionId: ctx.sessionId, now: options.now ?? ctx.now })
+  }
+
+  proactiveAnswer(id, payload = {}, context = {}) {
+    const ctx = this._context(context)
+    const item = this.store.getProactiveItem(String(id))
+    if (!item) throw new MemoryError(ERROR_CODES.NOT_FOUND, `主动事项不存在：${id}`)
+    if (!this._visibleScopes(ctx).includes(item.scope)) throw new MemoryError(ERROR_CODES.NOT_FOUND, `主动事项不存在：${id}`)
+    return this.proactive.answer(String(id), { ...payload, now: ctx.now })
+  }
+
+  proactiveConfirm(id, context = {}) {
+    const ctx = this._context(context)
+    if (!ctx.human) throw new MemoryError(ERROR_CODES.VALIDATION, '主动事项确认仅人类可执行')
+    const item = this.store.getProactiveItem(String(id))
+    if (!item) throw new MemoryError(ERROR_CODES.NOT_FOUND, `主动事项不存在：${id}`)
+    if (!this._visibleScopes(ctx).includes(item.scope)) throw new MemoryError(ERROR_CODES.SCOPE_FORBIDDEN, '不可见 scope')
+    return this.proactive.confirm(String(id), { now: ctx.now })
+  }
+
+  sessionDigest({ scope, max = 3, now } = {}, context = {}) {
+    const ctx = this._context(context)
+    const scopes = scope ? [this._resolveScope(scope, ctx)] : this._visibleScopes(ctx)
+    return this.proactive.sessionDigest({ scopes, now: now ?? ctx.now, max })
+  }
+
+  enginesStatus() {
+    return {
+      router: { enabled: this.config.router?.enabled !== false, oneHop: this.config.router?.oneHop !== false },
+      cognition: this.cognition.stats(),
+      reflector: this.reflector.status({ now: this.now() }),
+      proactive: this.proactive.status({ now: this.now() }),
+    }
   }
 
   /* ------------------------------------------------------------------- scan */
@@ -885,6 +1216,7 @@ export class MemoryService {
       ftsEnabled: this.store.ftsEnabled === true,
       ledger: this.listScopeLedgers(),
       warnings: this.warnings.slice(-10),
+      engines: (() => { try { return this.enginesStatus() } catch (error) { return { error: error?.message ?? String(error) } } })(),
     }
   }
 
@@ -1115,6 +1447,30 @@ export class MemoryService {
     const defaultScope = this.config.defaultScope || 'workspace:default'
     const SENSITIVE = new Set(['family', 'social', 'health', 'finance'])
     const domainOf = (m) => m.meta?.domain || 'other'
+    // Reflector 晋升的 "briefing:prefer" 规则：确定性加权，仅改排序不改分数语义（不新增/不删除记忆）。
+    let preferRules = []
+    try {
+      preferRules = this.store.activeRules({ now: this.now() })
+        .filter((r) => r.meta?.effect === 'briefing:prefer' && r.meta?.ruleStatus !== 'paused' && r.meta?.ruleStatus !== 'retired' && r.meta?.ruleStatus !== 'suspended')
+        .map((r) => {
+          const weight = Math.max(0, Math.min(1, Number(r.meta?.weight ?? 0.5) || 0))
+          const keywords = Array.isArray(r.meta?.keywords) ? r.meta.keywords.map((k) => String(k).toLowerCase()).filter(Boolean) : []
+          return { id: r.id, weight, keywords, probe: `${r.title || ''} ${r.content || ''}`.toLowerCase() }
+        })
+        .filter((r) => r.weight > 0)
+        .sort((a, b) => b.weight - a.weight || a.id.localeCompare(b.id))
+        .slice(0, 3)
+    } catch { preferRules = [] }
+    const preferBoost = (m) => {
+      if (!preferRules.length) return 0
+      const probe = `${m.title || ''} ${m.content || ''}`.toLowerCase()
+      let boost = 0
+      for (const r of preferRules) {
+        const hit = r.keywords.length ? r.keywords.some((k) => probe.includes(k)) : r.probe.split(/\s+/).filter((t) => t.length >= 2).some((t) => probe.includes(t))
+        if (hit) boost += r.weight * 0.8
+      }
+      return Math.min(2.4, boost)
+    }
     const candidates = memories
       .filter((m) => m.locked || m.persistence === 'persistent')
       .filter((m) => m.status === 'active')
@@ -1122,7 +1478,7 @@ export class MemoryService {
       .filter((m) => m.scope === 'global' || m.scope === defaultScope)
       .filter((m) => !SENSITIVE.has(domainOf(m)))
       .filter((m) => ['user', 'assistant', 'project'].includes(m.subject || 'user'))
-      .map((m) => ({ m, score: (m.locked ? 3 : 1) + (Number(m.R) || 0) + Math.min(3, (Number(m.hits) || 0) * 0.2) + (Number(m.verifiedCount) || 0) * 0.5 }))
+      .map((m) => ({ m, score: (m.locked ? 3 : 1) + (Number(m.R) || 0) + Math.min(3, (Number(m.hits) || 0) * 0.2) + (Number(m.verifiedCount) || 0) * 0.5 + preferBoost(m), preferred: preferBoost(m) > 0 }))
       .sort((a, b) => b.score - a.score || String(b.m.updatedAt || '').localeCompare(String(a.m.updatedAt || '')))
     const rr = cfg.rerank || {}
     const ranked = rr.enabled === false

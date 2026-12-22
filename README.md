@@ -51,6 +51,21 @@
 数据默认保存在 DSH 数据目录下的 `xingshu-memory`（例如 `~/.dsh/xingshu-memory`），可通过配置 `dataDir` 覆盖。
 运行前提：Node ≥ 22.5（内置 `node:sqlite`），零第三方运行时依赖。
 
+## 认知引擎（0.4.0）
+
+在既有「存储 + 检索」之上新增四层认知引擎（全部规则驱动、可配置关闭、按 scope 隔离）：
+
+| 引擎 | 默认 | 作用 | 配置键 |
+|---|---|---|---|
+| 关系图 `cognition` | 开 | 从记忆 `meta.relations` 建语义边，维护实体/主题图，派生认知层 | `cognition.enabled` |
+| 路由层 `router` | 开（仅诊断） | 查询改写、关系扩展、动态权重、结构化诊断 trace | `router.enabled` / `oneHop` / `diagnostics` |
+| 反思器 `reflector` | 开 | 从弱信号与反馈中提炼经验 → 人工确认后晋升为规则（分类偏好/简报偏好/模板） | `reflector.enabled` |
+| 主动引擎 `proactive` | 开 | 目标/触发/待办/简报条目；tick 定时 + 会话事件 + 准入（主动级、静默时段、频控、熔断） | `proactive.enabled` |
+
+- 认知层（`cognition`）是**派生缓存**，由 `cognitionGraph` / `profile` / `edges` 按需重建，不污染原始记忆；语义边可在面板确认/删除。
+- 分类规则以 `meta.effect = 'capture:classify-hint'` 注入抽取提示词；简报规则以 `briefing:prefer` 参与打分加成。
+- 主动条目的回答/确认可回写反馈；`/memory proactive` 与面板 `/api/proactive*` 是人工入口，模型侧只读。
+
 ## 模型工具（6 个）
 
 | 工具 | 用途 |
@@ -173,7 +188,10 @@
 `confirm` / `activate` / `archive` / `restore` / `stale`、`lock` / `unlock`、`tombstone`、
 `promote` / `demote`、`approve` / `reject`、`pause` / `resume`、`changes`、`rollback`、
 `trust list|add|remove`、`budget`、`doctor`、`housekeeping`、`guide`、
-`capture on|off|status`、`pick ...`、`recap`、`help`。
+`capture on|off|status`、`pick ...`、`recap`、`help`，以及认知引擎命令：
+`graph [root]`、`profile [--rebuild]`、`edges list|confirm|drop`、`reflect [--dry-run]`、
+`experience [list|promote|drop]`、`rules [list|pause|resume|retire]`、
+`proactive [status|list|pause|resume|confirm|answer]`、`router <查询>`。
 
 另有三个独立命令：`/dream [propose|reflect|all] [--scope <scope>]`、
 `/forget <id> [--hard] [--reason 原因]`、`/trust list|add <目录>|remove <目录>`。
@@ -187,6 +205,11 @@
 - 完整模式保留全部页签（星图、星册、复核、星历、审计、星坊、导入、指南）；窄屏 ≤720px 自动切换底部导航。
 - 星图完整版支持类似星汐的「年轮 / 日历」日期回放：可选日期、拖动时间轴、播放和复位，只显示该日期之前的记忆星点。
 - 面板 API 全部返回扁平 JSON：`{ ok: true, ...data }` 或 `{ ok: false, error: { code, message } }`。
+- 0.4.0 新增引擎 API：`GET /api/engines`、`GET /api/router/diag?q=`、`GET /api/graph`、`GET /api/profile`、
+  `GET /api/edges` 与 `POST /api/edges/confirm|drop`、`GET /api/experiences` 与 `POST /api/experiences/promote|drop`、
+  `GET /api/rules` 与 `POST /api/rules/action`、`POST /api/reflect/run`、
+  `GET /api/proactive` 与 `POST /api/proactive/answer|confirm|pause|resume`。
+- 规则/经验的状态变更只允许人类上下文（命令、面板）；模型上下文会被拒绝。
 
 ## 配置与安全边界
 
@@ -201,13 +224,15 @@
 
 ```bash
 cd dsh-memory-xingshu
-node scripts/run-tests.mjs      # 76 项引擎+面板单测（同进程 runner）
+node scripts/run-tests.mjs      # 95 项引擎+面板单测（同进程 runner）
 node scripts/demo.mjs           # 临时目录端到端演示，不污染真实数据
 ```
 
 运行环境：Linux，Node ≥ 22.5（内置 `node:sqlite`），零第三方运行时依赖。
 
-- 已通过：`node scripts/run-tests.mjs` → **76 项通过、0 失败**（持久记忆、硬删除快照、人格审计、语义捕获与仲裁纠错、遗忘只降级不归档）。
+- 0.4.0：`node scripts/run-tests.mjs` → **95 项中 94 通过、1 失败**；唯一失败为既有环境相关用例
+  `ensureLocalModel reports already-running when endpoint answers`（期望 `already-running`，本机无本地模型脚本时返回 `no-script`），与本次改动无关。
+  新增 `test/engines.test.js`（关系图/路由/认知层/反思器/主动引擎/关闭透传 6 组）与 `test/engines-panel.test.js`（面板全部新端点 + 命令 smoke）。
 - 已通过：本机面板 `GET /` 与 `GET /api/doctor` 返回 200（`http://127.0.0.1:4399`）。
 - 待验证：真实 dsh-go 运行时与手机 WebView、原生面板真机交互。
 
@@ -215,4 +240,5 @@ node scripts/demo.mjs           # 临时目录端到端演示，不污染真实�
 
 - `docs/USAGE.md`：使用说明书（也在完整面板「指南」页和 App 原生面板「说明」页中展示）
 - `docs/DETAIL.md`：完整架构、数据模型、API 与验证状态
+- `docs/OPTIMIZATION-0.4.0.md`：0.4.0 认知引擎优化执行报告（WP0–WP5 对照、配置、API、命令、验证与已知边界）
 - `adapters/dsh-go/README.md`：手机端接入说明

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { MemoryError, ERROR_CODES } from './errors.js'
 import {
   iso, parseTime, normalizeText, normalizeForHash, sha256, newId, safeJsonParse, truncate,
-  textSimilarity, round, daysBetween,
+  textSimilarity, round, daysBetween, clamp,
 } from './util.js'
 import { domainVisible, memoryVisible } from './domains.js'
 import { applyValidity } from './validity.js'
@@ -61,6 +61,14 @@ export const DEFAULT_STABILITY_DAYS = 30
 export const REDLINE_STABILITY_DAYS = 365000
 const STATUSES = ['candidate', 'active', 'stale', 'archived', 'tombstoned']
 const HUMAN_SOURCES = new Set(['user', 'command', 'human', 'panel', 'user:approved', 'user:dream-accept'])
+export const PROVENANCE_PREDICATES = Object.freeze(['derived', 'merged', 'supersedes'])
+export const SEMANTIC_PREDICATES = Object.freeze(['uses', 'works_on', 'alias_of', 'part_of', 'prefers', 'related_to'])
+export const EDGE_PREDICATES = Object.freeze([...PROVENANCE_PREDICATES, ...SEMANTIC_PREDICATES])
+export const EDGE_STATUSES = Object.freeze(['active', 'candidate', 'stale', 'archived'])
+export const MEMORY_KINDS = Object.freeze(['user', 'feedback', 'project', 'reference', 'goal', 'experience', 'rule'])
+export const RULE_EFFECTS = Object.freeze(['router:relevance-boost', 'briefing:prefer', 'capture:classify-hint', 'proactive:initiative-cap'])
+const PROVENANCE_SQL = PROVENANCE_PREDICATES.map((p) => `'${p}'`).join(',')
+const SEMANTIC_SQL = SEMANTIC_PREDICATES.map((p) => `'${p}'`).join(',')
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS memories (
@@ -129,6 +137,47 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS edges (
+  id TEXT PRIMARY KEY,
+  scope TEXT NOT NULL,
+  from_kind TEXT NOT NULL,
+  from_id TEXT NOT NULL DEFAULT '',
+  predicate TEXT NOT NULL,
+  to_kind TEXT NOT NULL,
+  to_id TEXT NOT NULL DEFAULT '',
+  to_value TEXT NOT NULL DEFAULT '',
+  confidence REAL NOT NULL DEFAULT 0.5,
+  status TEXT NOT NULL DEFAULT 'candidate',
+  source_refs TEXT NOT NULL DEFAULT '[]',
+  valid_from TEXT,
+  valid_until TEXT,
+  exception_of TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_edges_from ON edges(scope, from_id, predicate, status);
+CREATE INDEX IF NOT EXISTS idx_edges_to ON edges(scope, to_id, status);
+CREATE INDEX IF NOT EXISTS idx_edges_pred ON edges(scope, predicate, status);
+CREATE TABLE IF NOT EXISTS proactive_items (
+  id TEXT PRIMARY KEY,
+  goalId TEXT NOT NULL,
+  triggerKey TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 3,
+  channels TEXT NOT NULL DEFAULT '[]',
+  payload TEXT NOT NULL DEFAULT '{}',
+  scope TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'queued',
+  createdAt TEXT NOT NULL,
+  deliverAt TEXT,
+  deliveredAt TEXT,
+  deliveredChannel TEXT,
+  answeredAt TEXT,
+  response TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  evidenceRefs TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_proactive_status ON proactive_items(status);
+CREATE INDEX IF NOT EXISTS idx_proactive_goal_key ON proactive_items(goalId, triggerKey);
 `
 
 const COLUMN_MAP = {
@@ -235,6 +284,19 @@ export class MemoryStore {
     } catch {
       this.ftsEnabled = false
     }
+    // WP0：把旧库 meta 中的血缘一次性物化到 edges（只读旧字段，不改既有 memories 行；可重复执行幂等）。
+    try { this._migrateProvenanceEdges() } catch { /* 迁移失败不阻断启动，lineage() 会按 meta 兜底 */ }
+  }
+
+  _migrateProvenanceEdges() {
+    const row = this.db.prepare("SELECT value FROM settings WHERE key = 'edges.migrated.v1'").get()
+    if (row) return { migrated: false }
+    const rows = this.db.prepare('SELECT id FROM memories').all()
+    this.tx(() => {
+      for (const r of rows) this.syncProvenanceEdges(r.id, { silent: true, skipEvent: true })
+      this.setSetting('edges.migrated.v1', true)
+    })
+    return { migrated: true, count: rows.length }
   }
 
   config() {
@@ -287,6 +349,11 @@ export class MemoryStore {
 
   deleteSetting(key) {
     this.db.prepare('DELETE FROM settings WHERE key = ?').run(key)
+  }
+
+  listScopes() {
+    const rows = this.db.prepare('SELECT DISTINCT scope FROM memories ORDER BY scope').all()
+    return rows.map((r) => r.scope).filter(Boolean)
   }
 
   /* -------------------------------------------------------------------- events */
@@ -519,6 +586,7 @@ export class MemoryStore {
       const { scope: _s, memoryId: _m, ...data } = eventData ?? {}
       this.recordEvent(event, data, { memoryId, scope, time: eventTime ?? now ?? this.now() })
     }
+    try { this.syncProvenanceEdges(id, { now: eventTime ?? now }) } catch { /* edges 是派生物，失败不影响写入 */ }
     return updated
   }
 
@@ -545,6 +613,7 @@ export class MemoryStore {
         memoryId: row.id, scope: updated.scope, time: now ?? this.now(),
       })
     }
+    try { this.syncProvenanceEdges(row.id, { now }) } catch { /* ignore */ }
     return updated
   }
 
@@ -632,6 +701,7 @@ export class MemoryStore {
         status, source, title: truncate(title, 120), tags, redline,
       }, { memoryId: id, scope, time: ts })
     }
+    try { this.syncProvenanceEdges(id, { now: ts }) } catch { /* ignore */ }
     return { duplicate: false, memory: this.toView(row, ts) }
   }
 
@@ -1628,6 +1698,297 @@ export class MemoryStore {
       totalReads: readCount,
       totalSearches: searchCount,
     }
+  }
+
+  /* -------------------------------------------------------------------- edges */
+
+  edgeId({ scope, fromKind, fromId, predicate, toKind, toId, toValue }) {
+    return `e${sha256(JSON.stringify([scope, fromKind, fromId, predicate, toKind, toId, toValue])).slice(0, 20)}`
+  }
+
+  _edgeView(row) {
+    if (!row) return null
+    return {
+      id: row.id, scope: row.scope,
+      fromKind: row.from_kind, fromId: row.from_id,
+      predicate: row.predicate,
+      toKind: row.to_kind, toId: row.to_id, toValue: row.to_value,
+      confidence: Number(row.confidence), status: row.status,
+      sourceRefs: safeJsonParse(row.source_refs, []),
+      validFrom: row.valid_from, validUntil: row.valid_until, exceptionOf: row.exception_of,
+      createdAt: row.created_at, updatedAt: row.updated_at,
+    }
+  }
+
+  upsertEdge(input = {}, { now, silent = false } = {}) {
+    const scope = String(input.scope ?? this.config().defaultScope).trim()
+    if (!scope) throw new MemoryError(ERROR_CODES.VALIDATION, '边 scope 不能为空')
+    const predicate = String(input.predicate ?? '')
+    if (!EDGE_PREDICATES.includes(predicate)) throw new MemoryError(ERROR_CODES.VALIDATION, `非法关系谓词：${predicate}`)
+    const fromKind = String(input.fromKind ?? 'memory')
+    const fromId = String(input.fromId ?? '')
+    const toKind = String(input.toKind ?? 'entity')
+    const toId = String(input.toId ?? '')
+    const toValue = String(input.toValue ?? '')
+    if (!fromId && !toValue) throw new MemoryError(ERROR_CODES.VALIDATION, '边端点不能为空')
+    const status = String(input.status ?? 'candidate')
+    if (!EDGE_STATUSES.includes(status)) throw new MemoryError(ERROR_CODES.VALIDATION, `非法边状态：${status}`)
+    const ts = now ?? this.now()
+    const time = iso(ts)
+    const id = input.id ?? this.edgeId({ scope, fromKind, fromId, predicate, toKind, toId, toValue })
+    const existing = this.db.prepare('SELECT * FROM edges WHERE id = ?').get(id)
+    const confidence = clamp(Number(input.confidence ?? 0.7), 0, 1)
+    const newRefs = Array.isArray(input.sourceRefs) ? input.sourceRefs.filter((r) => r !== undefined && r !== null && r !== '') : []
+    const oldRefs = existing ? safeJsonParse(existing.source_refs, []) : []
+    const refs = input.replaceRefs === true ? newRefs : [...new Set([...oldRefs, ...newRefs])]
+    this.db.prepare(`
+      INSERT INTO edges (id, scope, from_kind, from_id, predicate, to_kind, to_id, to_value, confidence, status, source_refs, valid_from, valid_until, exception_of, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        scope = excluded.scope, confidence = excluded.confidence, status = excluded.status,
+        source_refs = excluded.source_refs, valid_from = excluded.valid_from, valid_until = excluded.valid_until,
+        exception_of = excluded.exception_of, updated_at = excluded.updated_at
+    `).run(
+      id, scope, fromKind, fromId, predicate, toKind, toId, toValue, confidence, status, JSON.stringify(refs),
+      input.validFrom ?? existing?.valid_from ?? null, input.validUntil ?? existing?.valid_until ?? null,
+      input.exceptionOf ?? existing?.exception_of ?? null, existing?.created_at ?? time, time,
+    )
+    const view = this._edgeView(this.db.prepare('SELECT * FROM edges WHERE id = ?').get(id))
+    if (!silent) {
+      const changed = !existing || existing.status !== view.status || existing.predicate !== view.predicate
+      this.recordEvent('cognition', {
+        action: existing ? 'edge-updated' : 'edge-created', edgeId: id, predicate, fromKind, fromId,
+        toKind, toId, toValue: truncate(toValue, 120), status, confidence, changed,
+      }, { scope, time: ts })
+    }
+    return view
+  }
+
+  getEdge(id) {
+    return this._edgeView(this.db.prepare('SELECT * FROM edges WHERE id = ?').get(String(id)))
+  }
+
+  listEdges({ scope, scopes, layer, predicate, fromKind, fromId, toKind, toId, toValue, status, limit = 500 } = {}) {
+    const clauses = []
+    const params = []
+    const scopeList = Array.isArray(scopes) && scopes.length ? scopes : (scope ? [scope] : null)
+    if (scopeList) {
+      clauses.push(`scope IN (${scopeList.map(() => '?').join(',')})`)
+      params.push(...scopeList)
+    }
+    if (layer === 'provenance') clauses.push(`predicate IN (${PROVENANCE_SQL})`)
+    else if (layer === 'semantic') clauses.push(`predicate IN (${SEMANTIC_SQL})`)
+    if (predicate) { clauses.push('predicate = ?'); params.push(predicate) }
+    if (fromKind) { clauses.push('from_kind = ?'); params.push(fromKind) }
+    if (fromId) { clauses.push('from_id = ?'); params.push(fromId) }
+    if (toKind) { clauses.push('to_kind = ?'); params.push(toKind) }
+    if (toId) { clauses.push('to_id = ?'); params.push(toId) }
+    if (toValue) { clauses.push('to_value = ?'); params.push(toValue) }
+    if (status) { clauses.push('status = ?'); params.push(status) }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    const safeLimit = Math.max(1, Math.min(5000, Number(limit) || 500))
+    return this.db.prepare(`SELECT * FROM edges ${where} ORDER BY updated_at DESC LIMIT ?`).all(...params, safeLimit).map((r) => this._edgeView(r))
+  }
+
+  setEdgeStatus(id, status, { now } = {}) {
+    if (!EDGE_STATUSES.includes(status)) throw new MemoryError(ERROR_CODES.VALIDATION, `非法边状态：${status}`)
+    const edge = this.getEdge(id)
+    if (!edge) throw new MemoryError(ERROR_CODES.NOT_FOUND, `关系不存在：${id}`)
+    const ts = now ?? this.now()
+    this.db.prepare('UPDATE edges SET status = ?, updated_at = ? WHERE id = ?').run(status, iso(ts), String(id))
+    this.recordEvent('cognition', { action: 'edge-status', edgeId: edge.id, from: edge.status, to: status, predicate: edge.predicate }, { scope: edge.scope, time: ts })
+    return this.getEdge(id)
+  }
+
+  deleteEdge(id, { now } = {}) {
+    const edge = this.getEdge(id)
+    if (!edge) return { deleted: false }
+    this.db.prepare('DELETE FROM edges WHERE id = ?').run(String(id))
+    this.recordEvent('cognition', { action: 'edge-deleted', edgeId: edge.id, predicate: edge.predicate, fromId: edge.fromId, toValue: edge.toValue }, { scope: edge.scope, time: now ?? this.now() })
+    return { deleted: true }
+  }
+
+  /**
+   * 从 memories.meta 重建某条记忆的**血缘边**（derivedFrom / mergedFrom / merged_into / supersedes）。
+   * 幂等：先删除由它声明或指向它的血缘边，再按 meta 重新物化。语义边不受影响。
+   */
+  syncProvenanceEdges(memoryId, { now, silent = true } = {}) {
+    const row = this._row(memoryId)
+    if (!row) return { synced: 0 }
+    const meta = safeJsonParse(row.meta, {})
+    const scope = row.scope
+    const ts = now ?? parseTime(row.updated_at) ?? this.now()
+    this.db.prepare(`DELETE FROM edges WHERE predicate IN (${PROVENANCE_SQL}) AND ((to_kind = 'memory' AND to_id = ?) OR (from_kind = 'memory' AND from_id = ?))`).run(memoryId, memoryId)
+    let synced = 0
+    const add = (fromId, toId, predicate) => {
+      if (!fromId || !toId || fromId === toId) return
+      if (!this._row(fromId) || !this._row(toId)) return
+      this.upsertEdge({
+        scope, fromKind: 'memory', fromId, predicate, toKind: 'memory', toId, toValue: '',
+        confidence: 1, status: 'active', sourceRefs: [memoryId], replaceRefs: true,
+      }, { now: ts, silent })
+      synced += 1
+    }
+    for (const src of (Array.isArray(meta.derivedFrom) ? meta.derivedFrom : [])) add(String(src), memoryId, 'derived')
+    for (const src of (Array.isArray(meta.mergedFrom) ? meta.mergedFrom : [])) add(String(src), memoryId, 'merged')
+    if (meta.merged_into) add(memoryId, String(meta.merged_into), 'merged')
+    for (const old of (Array.isArray(meta.supersedes) ? meta.supersedes : [])) add(String(old), memoryId, 'supersedes')
+    return { synced }
+  }
+
+  /** 一跳语义扩展：索引查询 edges（scope,predicate,status 与 scope,to_id,status），不扫 memories 全表。 */
+  oneHopExpand({ query = '', scopes = [], baseIds = [] } = {}) {
+    const list = Array.isArray(scopes) ? scopes.filter(Boolean) : []
+    if (!list.length) return { entities: [], via: [] }
+    const ph = list.map(() => '?').join(',')
+    const qNorm = String(query).normalize('NFKC').toLowerCase()
+    const qTokens = qNorm.split(/[\s,，。.;；:：/\\|()（）【】\[\]{}"'“”‘’!?！？、]+/).filter((t) => t.length >= 2)
+    const semantic = this.db.prepare(
+      `SELECT * FROM edges WHERE scope IN (${ph}) AND predicate IN (${SEMANTIC_SQL}) AND status = 'active'`,
+    ).all(...list).map((r) => this._edgeView(r))
+    const qHas = (value) => {
+      const v = String(value || '').normalize('NFKC').toLowerCase().trim()
+      if (!v) return false
+      return qNorm.includes(v) || qTokens.includes(v)
+    }
+    const entities = new Set()
+    const via = []
+    // 1) 查询命中的实体（to_value）：别名先归一，再收集
+    const aliasEdges = semantic.filter((e) => e.predicate === 'alias_of')
+    const canonicalOf = (token) => {
+      const t = String(token || '').normalize('NFKC').toLowerCase().trim()
+      const hit = aliasEdges.find((e) => (e.fromId || '').normalize('NFKC').toLowerCase() === t
+        || (e.toValue || '').normalize('NFKC').toLowerCase() === t || e.toId === t)
+      return hit ? String(hit.toValue || hit.toId || t).normalize('NFKC').toLowerCase().trim() : t
+    }
+    for (const e of semantic) {
+      if (e.predicate === 'alias_of') {
+        const fromTxt = String(e.fromId || '').normalize('NFKC').toLowerCase().trim()
+        if (e.fromKind === 'entity' && fromTxt && qHas(fromTxt)) {
+          const canonical = canonicalOf(fromTxt)
+          if (canonical) { entities.add(canonical); via.push({ entity: canonical, reason: 'alias', edgeId: e.id, fromId: e.fromId, toValue: e.toValue }) }
+        }
+        continue
+      }
+      if (e.toKind === 'entity' && qHas(e.toValue)) {
+        const canonical = canonicalOf(e.toValue)
+        if (canonical) { entities.add(canonical); via.push({ entity: canonical, reason: 'query-entity', edgeId: e.id, fromId: e.fromId, toValue: e.toValue }) }
+      }
+    }
+    // 2) 基础结果记忆关联的实体（作为查询实体继续扩展）
+    if (Array.isArray(baseIds) && baseIds.length) {
+      const set = new Set(baseIds.map(String))
+      for (const e of semantic) {
+        if (e.fromKind === 'memory' && set.has(e.fromId) && e.toKind === 'entity' && e.toValue) {
+          const canonical = canonicalOf(e.toValue)
+          if (canonical && !entities.has(canonical)) { entities.add(canonical); via.push({ entity: canonical, reason: 'base-entity', edgeId: e.id, fromId: e.fromId, toValue: e.toValue }) }
+        }
+      }
+    }
+    // 3) 实体 → 关联记忆（from_kind=memory 的语义边）
+    const candidates = []
+    const seen = new Set()
+    for (const e of semantic) {
+      if (!['uses', 'works_on', 'part_of', 'prefers', 'related_to', 'alias_of'].includes(e.predicate)) continue
+      if (e.fromKind !== 'memory' || !e.fromId) continue
+      const target = e.toKind === 'entity' ? canonicalOf(e.toValue) : e.toId
+      if (!target || !entities.has(target)) continue
+      if (seen.has(e.fromId)) continue
+      seen.add(e.fromId)
+      candidates.push({ memoryId: e.fromId, entity: target, predicate: e.predicate, edgeId: e.id, scope: e.scope })
+    }
+    return { entities: [...entities], via, candidates }
+  }
+
+  /* ------------------------------------------------------------------ proactive items */
+
+  _proactiveView(row) {
+    if (!row) return null
+    return {
+      id: row.id, goalId: row.goalId, triggerKey: row.triggerKey,
+      level: Number(row.level), channels: safeJsonParse(row.channels, []),
+      payload: safeJsonParse(row.payload, {}), scope: row.scope, status: row.status,
+      createdAt: row.createdAt, deliverAt: row.deliverAt ?? null,
+      deliveredAt: row.deliveredAt ?? null, deliveredChannel: row.deliveredChannel ?? null,
+      answeredAt: row.answeredAt ?? null, response: row.response ?? null,
+      note: row.note ?? '', evidenceRefs: safeJsonParse(row.evidenceRefs, []),
+    }
+  }
+
+  createProactiveItem(input = {}, { now } = {}) {
+    const ts = now ?? this.now()
+    const id = input.id ?? newId('pi')
+    const goalId = String(input.goalId ?? '')
+    const triggerKey = String(input.triggerKey ?? '')
+    if (!goalId || !triggerKey) throw new MemoryError(ERROR_CODES.VALIDATION, '主动事项缺少 goalId/triggerKey')
+    this.db.prepare(`
+      INSERT INTO proactive_items (id, goalId, triggerKey, level, channels, payload, scope, status, createdAt, deliverAt, deliveredAt, deliveredChannel, answeredAt, response, note, evidenceRefs)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id, goalId, triggerKey, Number(input.level ?? 3), JSON.stringify(input.channels ?? []), JSON.stringify(input.payload ?? {}),
+      String(input.scope ?? this.config().defaultScope), String(input.status ?? 'queued'), input.createdAt ?? iso(ts),
+      input.deliverAt ?? null, input.deliveredAt ?? null, input.deliveredChannel ?? null,
+      input.answeredAt ?? null, input.response ?? null, String(input.note ?? ''), JSON.stringify(input.evidenceRefs ?? []),
+    )
+    const view = this.getProactiveItem(id)
+    this.recordEvent('proactive', { action: 'create', itemId: id, goalId, triggerKey, level: view.level, scope: view.scope }, { scope: view.scope, time: ts })
+    return view
+  }
+
+  getProactiveItem(id) {
+    return this._proactiveView(this.db.prepare('SELECT * FROM proactive_items WHERE id = ?').get(String(id)))
+  }
+
+  listProactiveItems({ scope, scopes, status, statuses, goalId, triggerKey, since, limit = 100, order = 'desc' } = {}) {
+    const clauses = []
+    const params = []
+    const list = Array.isArray(scopes) && scopes.length ? scopes : (scope ? [scope] : null)
+    if (list) { clauses.push(`scope IN (${list.map(() => '?').join(',')})`); params.push(...list) }
+    if (status) { clauses.push('status = ?'); params.push(status) }
+    if (Array.isArray(statuses) && statuses.length) { clauses.push(`status IN (${statuses.map(() => '?').join(',')})`); params.push(...statuses) }
+    if (goalId) { clauses.push('goalId = ?'); params.push(goalId) }
+    if (triggerKey) { clauses.push('triggerKey = ?'); params.push(triggerKey) }
+    if (since) { clauses.push('createdAt >= ?'); params.push(typeof since === 'number' ? iso(since) : since) }
+    const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
+    const dir = String(order).toLowerCase() === 'asc' ? 'ASC' : 'DESC'
+    const safeLimit = Math.max(1, Math.min(5000, Number(limit) || 100))
+    return this.db.prepare(`SELECT * FROM proactive_items ${where} ORDER BY createdAt ${dir}, id ${dir} LIMIT ?`).all(...params, safeLimit).map((r) => this._proactiveView(r))
+  }
+
+  updateProactiveItem(id, patch = {}, { now, silent = false } = {}) {
+    const existing = this.getProactiveItem(id)
+    if (!existing) throw new MemoryError(ERROR_CODES.NOT_FOUND, `主动事项不存在：${id}`)
+    const allowed = ['status', 'level', 'channels', 'payload', 'deliverAt', 'deliveredAt', 'deliveredChannel', 'answeredAt', 'response', 'note', 'evidenceRefs']
+    const sets = []
+    const params = []
+    for (const key of allowed) {
+      if (!(key in patch)) continue
+      sets.push(`${key} = ?`)
+      const v = patch[key]
+      params.push(['channels', 'payload', 'evidenceRefs'].includes(key) ? JSON.stringify(v ?? (key === 'payload' ? {} : [])) : (v ?? null))
+    }
+    if (!sets.length) return existing
+    this.db.prepare(`UPDATE proactive_items SET ${sets.join(', ')} WHERE id = ?`).run(...params, String(id))
+    if (!silent) this.recordEvent('proactive', { action: 'update', itemId: existing.id, status: patch.status ?? existing.status, response: patch.response ?? existing.response ?? null }, { scope: existing.scope, time: now ?? this.now() })
+    return this.getProactiveItem(id)
+  }
+
+  /* ------------------------------------------------------------------ rules */
+
+  activeRules({ scopes = null, now } = {}) {
+    const clauses = ["status = 'active'", "json_extract(meta, '$.kind') = 'rule'"]
+    const params = []
+    if (Array.isArray(scopes) && scopes.length) { clauses.push(`scope IN (${scopes.map(() => '?').join(',')})`); params.push(...scopes) }
+    const rows = this.db.prepare(`SELECT * FROM memories WHERE ${clauses.join(' AND ')}`).all(...params)
+    const ts = now ?? this.now()
+    let views = rows.map((r) => this.toView(r, ts)).filter((m) => {
+      const meta = m.meta || {}
+      if (meta.ruleStatus === 'paused' || meta.ruleStatus === 'retired') return false
+      if (meta.kind !== 'rule') return false
+      return true
+    })
+    try { views = applyValidity(views, ts) } catch { /* ignore */ }
+    return views
   }
 
   /* ------------------------------------------------------------------ lineage */

@@ -12,7 +12,7 @@ import { DocumentImportManager } from './import.js'
 import { createPanelRoute } from './panel-route.js'
 import { ensureLocalModel } from '../engine/local-model.js'
 
-const VERSION = '0.3.0'
+const VERSION = '0.4.0'
 
 function sessionIdOf(session) {
   if (!session) return ''
@@ -57,7 +57,7 @@ function clipByChars(text, maxChars) {
  * 「这条信息在未来对话里是否还有用」。只有值得跨会话保留的才写。
  * 判断标准与 Claude Code auto memory 一致（四类 + 语义价值）。
  */
-function buildCaptureJudgePrompt({ user, assistant }) {
+function buildCaptureJudgePrompt({ user, assistant, hints = [] }) {
   const data = [
     `用户：${user}`,
     assistant ? `助手：${assistant}` : '',
@@ -69,6 +69,7 @@ function buildCaptureJudgePrompt({ user, assistant }) {
     '- feedback：用户对助手的纠正、确认的做法、明确要求的规矩。',
     '- project：正在进行的工作、决定、截止日期、无法从代码或常识推导的约定。',
     '- reference：在别处查找信息的入口（路径、仓库、文档、看板）。',
+    ...(hints.length ? ['用户既定分类偏好（只影响 type 归类，不改变下面的判断原则与隐私红线）：', ...hints] : []),
     '判断原则（像 Claude 一样靠语义，不要靠关键词匹配）：',
     '1. 只记未来还会用到的：一次性的提问、寒暄、临时状态、当前任务的即时指令，都不要记。',
     '2. 跳过能从常识或代码推导的内容；跳过助手自己说的话、人设、自称。',
@@ -126,11 +127,24 @@ function createCaptureJudge(ctx, getConfig) {
     const maxInputChars = configNumber(cap.modelMaxInputChars, 24000, 1000, 200000)
     const userBudget = Math.floor(maxInputChars * 0.8)
     const isArbitration = Boolean(arbitration)
+    // Reflector 晋升的 capture:classify-hint 规则：只提供归类提示，不改抽取门槛/信任级。
+    let hints = []
+    if (!isArbitration) {
+      try {
+        const fac = typeof ctx.get === 'function' ? ctx.get('xingshuMemory') : null
+        const rules = fac?.service?.rules ? fac.service.rules({}, fac.context ? fac.context() : {}) : []
+        hints = rules
+          .filter((r) => r.meta?.effect === 'capture:classify-hint' && r.meta?.ruleStatus !== 'paused' && r.meta?.ruleStatus !== 'retired')
+          .slice(0, 3)
+          .map((r) => `- ${clipByChars(String(r.meta?.hint || `${r.title}：${r.content}`).replace(/\s+/g, ' '), 140)}`)
+      } catch { hints = [] }
+    }
     const prompt = isArbitration
       ? clipByChars(arbitration, maxInputChars)
       : buildCaptureJudgePrompt({
           user: clipByChars(user, userBudget),
           assistant: assistant ? clipByChars(assistant, maxInputChars - userBudget) : '',
+          hints,
         })
     const maxTokens = configNumber(cap.modelMaxTokens, 1200, 100, 32000)
     for (const temperature of [0.1, 0]) {
@@ -251,6 +265,23 @@ export function setupPlugin(ctx, entryConfig = {}) {
                 if (block) lines.push('', block)
               }
             } catch { /* ignore briefing errors */ }
+            // 认知画像 header（派生、可撤回、明确标注可能过时）：只读缓存/聚合结果。
+            try {
+              const cfg = getConfig()
+              if (cfg.cognition?.enabled !== false && cfg.cognition?.profile?.enabled !== false && cfg.cognition?.profile?.inject === 'header') {
+                const scope = workspaceScopeFor(cfg)
+                const header = service.cognition?.renderProfile?.({ scope })
+                if (header) lines.push('', header)
+              }
+            } catch { /* ignore profile errors */ }
+            // 主动提醒（会话通道，每轮至多 1 次投递、≤3 条；静默时段/熔断/暂停时不投递）。
+            try {
+              const cfg = getConfig()
+              if (cfg.proactive?.enabled !== false && cfg.proactive?.channels?.session !== false && cfg.proactive?.sessionDigest !== false) {
+                const digest = service.sessionDigest({ scope: workspaceScopeFor(cfg) }, { sessionId: sid, workspaceScope: workspaceScopeFor(cfg), source: 'plugin' })
+                if (digest) lines.push('', digest)
+              }
+            } catch { /* ignore proactive errors */ }
             return lines.join('\n')
           },
         })
@@ -275,6 +306,29 @@ export function setupPlugin(ctx, entryConfig = {}) {
       search: (options, context = {}) => service.search(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
       read: (id, context = {}) => service.read(id, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
       remember: (input, context = {}) => service.remember(input, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+      router: {
+        diagnose: (query, options = {}, context = {}) => service.routerDiag(query, options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+      },
+      cognition: {
+        graph: (options = {}, context = {}) => service.cognitionGraph(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+        profile: (options = {}, context = {}) => service.profile(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+        edges: (options = {}, context = {}) => service.edges(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+      },
+      reflect: {
+        run: (options = {}, context = {}) => service.runReflect(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+        experiences: (options = {}, context = {}) => service.experiences(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+        rules: (options = {}, context = {}) => service.rules(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+      },
+      proactive: {
+        list: (options = {}, context = {}) => service.proactiveList(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+        answer: (id, payload = {}, context = {}) => service.proactiveAnswer(id, payload, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
+        subscribe: (listener) => {
+          // 轻量订阅：facade 调用方轮询/回放 recent 事件即可；这里保留函数签名，供宿主扩展。
+          if (typeof listener !== 'function') return () => {}
+          try { listener({ type: 'snapshot', status: service.proactiveStatus({}) }) } catch { /* ignore */ }
+          return () => {}
+        },
+      },
     }
     const disposeProvide = typeof ctx.provide === 'function' ? ctx.provide('xingshuMemory', facade) : null
     if (typeof disposeProvide === 'function') cleanups.push(disposeProvide)
@@ -307,6 +361,14 @@ export function setupPlugin(ctx, entryConfig = {}) {
           const text = extractText(event.data?.content)
           if (!text) return
           const messageId = typeof event.data?.id === 'string' ? event.data.id : ''
+          // 事件触发型目标：真人消息入口即触发点（可见性在引擎内校验）。
+          try {
+            if (getConfig().proactive?.enabled !== false) {
+              service.proactiveTick({ event: { text, key: messageId || undefined } }, { sessionId: sid, workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin' })
+            }
+          } catch (error) {
+            ctx.logger?.warn?.(`[xingshu-memory] 主动事件触发失败：${error?.message ?? error}`)
+          }
           if (st.pending) {
             st.pending.user = `${st.pending.user}\n${text}`
             if (messageId) st.pending.messageIds.push(messageId)
@@ -325,6 +387,14 @@ export function setupPlugin(ctx, entryConfig = {}) {
         if (event.type !== 'turn/end') return
         const pending = st.pending
         st.pending = null
+        // 时间/闲置型目标在轮末推进一次（低成本；引擎内部有每日上限与去重）。
+        try {
+          if (getConfig().proactive?.enabled !== false) {
+            service.proactiveTick({}, { sessionId: sid, workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin' })
+          }
+        } catch (error) {
+          ctx.logger?.warn?.(`[xingshu-memory] 主动周期触发失败：${error?.message ?? error}`)
+        }
         if (!pending) return
         const cap = getConfig().capture
         if (!cap?.enabled) return

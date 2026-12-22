@@ -82,12 +82,44 @@ export const DEFAULT_CONFIG = {
     pollMs: 500,
   },
   audit: { enabled: true },
+  router: { enabled: true, oneHop: true, diagnostics: false },
+  cognition: {
+    enabled: true,
+    relationModel: false,
+    relationSimilarity: 0.6,
+    profile: { enabled: true, maxItems: 12, maxChars: 1600, inject: 'header' },
+    recomputeOn: ['supersede', 'tombstone', 'merge', 'withdraw', 'negative-feedback'],
+    sensitiveIsolation: true,
+  },
+  reflector: {
+    enabled: true,
+    schedule: { mode: 'weekly', hour: 23, minute: 30 },
+    minIndependentEvidence: 2,
+    autoPromote: false,
+    ruleWeightBound: [0, 1],
+    fuse: { negativeStreak: 3 },
+    ledgers: { pitfalls: true, decisions: true },
+  },
+  proactive: {
+    enabled: true,
+    tickMinutes: 5,
+    itemTtlHours: 24,
+    maxPerDay: 6,
+    cooldownHours: 12,
+    quietHours: { start: '23:00', end: '07:00' },
+    defaultMaxInitiative: 4,
+    channels: { session: true, panel: true, native: true, facade: true },
+    allowlist: [],
+    fuse: { dismissRate: 0.5, minDelivered: 6, errorLimit: 3 },
+    sessionDigest: true,
+  },
 }
 
 /** 面板/运行时允许修改的顶层配置键。 */
 export const EDITABLE_TOP_KEYS = Object.freeze([
   'defaultScope', 'decay', 'dream', 'capture', 'housekeeping', 'briefing',
   'vault', 'pick', 'writeGate', 'ui', 'trustDirs', 'localModel', 'audit',
+  'router', 'cognition', 'reflector', 'proactive',
 ])
 
 export function getPath(obj, path) {
@@ -219,7 +251,68 @@ export function validateConfig(config) {
   if (!config.audit || typeof config.audit !== 'object' || Array.isArray(config.audit)) fail('audit 必须是对象')
   assertBoolean(config.audit.enabled, 'audit.enabled')
 
+  validateCognitionConfig(config)
   return config
+}
+
+const CLOCK_RE = /^([01]\d|2[0-3]):([0-5]\d)$/
+const PROFILE_INJECTS = ['header', 'system', 'both', 'none']
+
+function validateCognitionConfig(config) {
+  const { router, cognition, reflector, proactive } = config
+  if (!router || typeof router !== 'object' || Array.isArray(router)) fail('router 必须是对象')
+  assertBoolean(router.enabled, 'router.enabled')
+  assertBoolean(router.oneHop, 'router.oneHop')
+  assertBoolean(router.diagnostics, 'router.diagnostics')
+
+  if (!cognition || typeof cognition !== 'object' || Array.isArray(cognition)) fail('cognition 必须是对象')
+  assertBoolean(cognition.enabled, 'cognition.enabled')
+  assertBoolean(cognition.relationModel, 'cognition.relationModel')
+  assertNumber(cognition.relationSimilarity, 'cognition.relationSimilarity', { min: 0, max: 1 })
+  assertBoolean(cognition.sensitiveIsolation, 'cognition.sensitiveIsolation')
+  if (!Array.isArray(cognition.recomputeOn) || cognition.recomputeOn.some((x) => typeof x !== 'string')) fail('cognition.recomputeOn 必须是字符串数组')
+  if (!cognition.profile || typeof cognition.profile !== 'object' || Array.isArray(cognition.profile)) fail('cognition.profile 必须是对象')
+  const profile = cognition.profile
+  assertBoolean(profile.enabled, 'cognition.profile.enabled')
+  assertNumber(profile.maxItems, 'cognition.profile.maxItems', { min: 1, max: 60, integer: true })
+  assertNumber(profile.maxChars, 'cognition.profile.maxChars', { min: 200, max: 4000, integer: true })
+  if (!PROFILE_INJECTS.includes(profile.inject)) fail('cognition.profile.inject 只允许 header/system/both/none')
+
+  if (!reflector || typeof reflector !== 'object' || Array.isArray(reflector)) fail('reflector 必须是对象')
+  assertBoolean(reflector.enabled, 'reflector.enabled')
+  assertNumber(reflector.minIndependentEvidence, 'reflector.minIndependentEvidence', { min: 2, max: 20, integer: true })
+  if (reflector.autoPromote !== false) fail('reflector.autoPromote 只允许 false（自动晋升永不开启）')
+  if (!Array.isArray(reflector.ruleWeightBound) || reflector.ruleWeightBound.length !== 2) fail('reflector.ruleWeightBound 必须是 [min,max]')
+  assertNumber(reflector.ruleWeightBound[0], 'reflector.ruleWeightBound[0]', { min: 0, max: 1 })
+  assertNumber(reflector.ruleWeightBound[1], 'reflector.ruleWeightBound[1]', { min: 0, max: 1 })
+  if (reflector.ruleWeightBound[0] > reflector.ruleWeightBound[1]) fail('reflector.ruleWeightBound 下限不能大于上限')
+  if (!reflector.schedule || typeof reflector.schedule !== 'object') fail('reflector.schedule 必须是对象')
+  if (reflector.schedule.mode !== 'weekly') fail('reflector.schedule.mode 只允许 weekly')
+  assertNumber(reflector.schedule.hour, 'reflector.schedule.hour', { min: 0, max: 23, integer: true })
+  assertNumber(reflector.schedule.minute, 'reflector.schedule.minute', { min: 0, max: 59, integer: true })
+  if (!reflector.fuse || typeof reflector.fuse !== 'object') fail('reflector.fuse 必须是对象')
+  assertNumber(reflector.fuse.negativeStreak, 'reflector.fuse.negativeStreak', { min: 1, max: 50, integer: true })
+  if (!reflector.ledgers || typeof reflector.ledgers !== 'object') fail('reflector.ledgers 必须是对象')
+  assertBoolean(reflector.ledgers.pitfalls, 'reflector.ledgers.pitfalls')
+  assertBoolean(reflector.ledgers.decisions, 'reflector.ledgers.decisions')
+
+  if (!proactive || typeof proactive !== 'object' || Array.isArray(proactive)) fail('proactive 必须是对象')
+  assertBoolean(proactive.enabled, 'proactive.enabled')
+  assertNumber(proactive.tickMinutes, 'proactive.tickMinutes', { min: 1, max: 60, integer: true })
+  assertNumber(proactive.itemTtlHours, 'proactive.itemTtlHours', { min: 1, max: 720 })
+  assertNumber(proactive.maxPerDay, 'proactive.maxPerDay', { min: 1, max: 100, integer: true })
+  assertNumber(proactive.cooldownHours, 'proactive.cooldownHours', { min: 0, max: 240 })
+  assertNumber(proactive.defaultMaxInitiative, 'proactive.defaultMaxInitiative', { min: 0, max: 5, integer: true })
+  assertBoolean(proactive.sessionDigest, 'proactive.sessionDigest')
+  if (!proactive.quietHours || typeof proactive.quietHours !== 'object') fail('proactive.quietHours 必须是对象')
+  if (!CLOCK_RE.test(String(proactive.quietHours.start)) || !CLOCK_RE.test(String(proactive.quietHours.end))) fail('proactive.quietHours 必须是 HH:MM')
+  if (!proactive.channels || typeof proactive.channels !== 'object') fail('proactive.channels 必须是对象')
+  for (const ch of ['session', 'panel', 'native', 'facade']) assertBoolean(proactive.channels[ch], `proactive.channels.${ch}`)
+  if (!Array.isArray(proactive.allowlist)) fail('proactive.allowlist 必须是数组')
+  if (!proactive.fuse || typeof proactive.fuse !== 'object') fail('proactive.fuse 必须是对象')
+  assertNumber(proactive.fuse.dismissRate, 'proactive.fuse.dismissRate', { min: 0, max: 1 })
+  assertNumber(proactive.fuse.minDelivered, 'proactive.fuse.minDelivered', { min: 1, max: 500, integer: true })
+  assertNumber(proactive.fuse.errorLimit, 'proactive.fuse.errorLimit', { min: 1, max: 100, integer: true })
 }
 
 export function normalizeConfig(raw = {}) {

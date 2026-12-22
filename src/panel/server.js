@@ -1,4 +1,4 @@
-import { createServer } from 'node:http'
+﻿import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
@@ -9,7 +9,7 @@ import { domainVisible } from '../engine/domains.js'
 
 const UI_FILE = join(dirname(fileURLToPath(import.meta.url)), 'ui', 'index.html')
 const USAGE_FILE = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'USAGE.md')
-const VERSION = '0.3.0'
+const VERSION = '0.4.0'
 const HOSTS = new Set(['127.0.0.1', 'localhost'])
 const MAX_BODY = 1024 * 1024
 const ACTIONS = new Set(['revise', 'confirm', 'activate', 'archive', 'restore', 'stale', 'lock', 'unlock', 'tombstone', 'promote', 'demote'])
@@ -480,6 +480,77 @@ export function createPanelServer({ service, getConfig, hostCtx = null }) {
       if (!service.vault) throw new MemoryError(ERROR_CODES.NOT_FOUND, '文件层未启用')
       const result = await service.vault.sync()
       return ok({ vault: result })
+    }
+
+    /* ------------------------------------------------- 0.4.0 认知/路由/反思/主动 */
+    if (method === 'GET' && pathname === '/api/engines') {
+      return ok({ engines: service.enginesStatus() })
+    }
+    if (method === 'GET' && pathname === '/api/router/diag') {
+      const q = url.searchParams.get('q') || url.searchParams.get('query') || ''
+      if (!q) throw new MemoryError(ERROR_CODES.VALIDATION, '缺少查询词 q')
+      return ok({ diag: service.routerDiag(q, { scope: url.searchParams.get('scope') || undefined, limit: clampInt(url.searchParams.get('limit'), 8, 50) }, ctx()) })
+    }
+    if (method === 'GET' && pathname === '/api/graph') {
+      const layer = url.searchParams.get('layer') === 'provenance' ? 'provenance' : 'semantic'
+      return ok({ graph: service.cognitionGraph({ root: url.searchParams.get('root') || '', layer, scope: url.searchParams.get('scope') || undefined }, ctx()) })
+    }
+    if (method === 'GET' && pathname === '/api/profile') {
+      return ok({ profile: service.profile({ scope: url.searchParams.get('scope') || undefined, rebuild: url.searchParams.get('rebuild') === '1' }, ctx()) })
+    }
+    if (method === 'GET' && pathname === '/api/edges') {
+      return ok({ edges: service.edges({ op: 'list', layer: url.searchParams.get('layer') || undefined, scope: url.searchParams.get('scope') || undefined, limit: clampInt(url.searchParams.get('limit'), 100, 2000) }, ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/edges/confirm') {
+      return ok({ edge: service.edges({ op: 'confirm', id: String(body.id || '') }, ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/edges/drop') {
+      return ok({ edge: service.edges({ op: 'drop', id: String(body.id || '') }, ctx()) })
+    }
+    if (method === 'GET' && pathname === '/api/experiences') {
+      return ok({ experiences: service.experiences({ scope: url.searchParams.get('scope') || undefined }, ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/experiences/promote') {
+      if (!body.id) throw new MemoryError(ERROR_CODES.VALIDATION, '缺少经验 id')
+      const keywords = Array.isArray(body.keywords) ? body.keywords : (typeof body.keywords === 'string' && body.keywords.trim() ? body.keywords.split(/[,，\s]+/).filter(Boolean) : undefined)
+      return ok({ result: service.promoteExperience(String(body.id), { effect: body.effect || undefined, weight: body.weight, keywords, title: body.title, content: body.content }, ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/experiences/drop') {
+      if (!body.id) throw new MemoryError(ERROR_CODES.VALIDATION, '缺少经验 id')
+      return ok({ result: service.dropExperience(String(body.id), { reason: body.reason || '' }, ctx()) })
+    }
+    if (method === 'GET' && pathname === '/api/rules') {
+      const rules = service.rules({ scope: url.searchParams.get('scope') || undefined }, ctx())
+      const reflect = service.reflector?.status ? service.reflector.status({ now: service.now() }) : null
+      return ok({ rules, reflector: reflect })
+    }
+    if (method === 'POST' && pathname === '/api/rules/action') {
+      if (!body.id) throw new MemoryError(ERROR_CODES.VALIDATION, '缺少规则 id')
+      const action = String(body.action || 'pause')
+      return ok({ result: service.ruleAction(String(body.id), action, {}, ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/reflect/run') {
+      return ok({ result: service.runReflect({ scope: body.scope || undefined, dryRun: body.dryRun === true, trigger: 'panel', since: body.since }, ctx()) })
+    }
+    if (method === 'GET' && pathname === '/api/proactive') {
+      return ok({
+        status: service.proactiveStatus({}, ctx()),
+        items: service.proactiveList({ status: url.searchParams.get('status') || undefined }, ctx()),
+      })
+    }
+    if (method === 'POST' && pathname === '/api/proactive/answer') {
+      if (!body.id) throw new MemoryError(ERROR_CODES.VALIDATION, '缺少事项 id')
+      return ok({ result: service.proactiveAnswer(String(body.id), { response: body.response || 'done', note: body.note || '' }, ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/proactive/confirm') {
+      if (!body.id) throw new MemoryError(ERROR_CODES.VALIDATION, '缺少事项 id')
+      return ok({ result: service.proactiveConfirm(String(body.id), ctx()) })
+    }
+    if (method === 'POST' && pathname === '/api/proactive/pause') {
+      return ok({ status: service.proactive.pause({ reason: String(body.reason || '面板暂停') }) })
+    }
+    if (method === 'POST' && pathname === '/api/proactive/resume') {
+      return ok({ status: service.proactive.resume({}) })
     }
 
     /* ----------------------------------------------------------- ledgers */
