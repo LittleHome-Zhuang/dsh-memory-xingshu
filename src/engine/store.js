@@ -57,7 +57,7 @@ import { memorySubject } from './attribution.js'
 
 // 记忆不再有 tier 分层。红线语义由 locked + meta.redline 承担；
 // 稳定期由 stability_days 字段自身表达；历史 tier 值保留在 meta.tier 仅供追溯。
-export const DEFAULT_STABILITY_DAYS = 30
+export const DEFAULT_STABILITY_DAYS = 120
 export const REDLINE_STABILITY_DAYS = 365000
 const STATUSES = ['candidate', 'active', 'stale', 'archived', 'tombstoned']
 const HUMAN_SOURCES = new Set(['user', 'command', 'human', 'panel', 'user:approved', 'user:dream-accept'])
@@ -1192,8 +1192,8 @@ export class MemoryStore {
       `).run(
         payload.row.id, payload.row.title ?? '', payload.row.content ?? '',
         payload.row.status ?? 'active', payload.row.scope ?? 'workspace:default', payload.row.tags ?? '[]',
-        payload.row.confidence ?? 0.5, payload.row.strength ?? 1, payload.row.stability_days ?? 30,
-        payload.row.base_stability_days ?? 30, payload.row.hits ?? 0, payload.row.verified_count ?? 0,
+        payload.row.confidence ?? 0.5, payload.row.strength ?? 1, payload.row.stability_days ?? DEFAULT_STABILITY_DAYS,
+        payload.row.base_stability_days ?? DEFAULT_STABILITY_DAYS, payload.row.hits ?? 0, payload.row.verified_count ?? 0,
         payload.row.locked ?? 0, payload.row.source ?? 'user', payload.row.meta ?? '{}',
         payload.row.content_hash ?? '', payload.row.title_norm ?? '', payload.row.content_norm ?? '',
         payload.row.feedback_stats ?? '{}', payload.row.created_at ?? iso(ts), iso(ts),

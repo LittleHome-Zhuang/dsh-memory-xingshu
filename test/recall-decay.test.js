@@ -62,30 +62,30 @@ test('read and same-session useful extend stability, dedupe session useful, cap 
     }, human)
     const id = m.memory.id
     const created = service.getMemory(id)
-    assert.equal(created.stabilityDays, 30)
+    assert.equal(created.stabilityDays, 120)
     assert.equal(created.lastVerifiedAt, created.createdAt)
 
     const afterRead = service.read(id, model)
     assert.equal(afterRead.useCount, 1)
-    assert.equal(afterRead.usageBonusDays, 6)
-    assert.equal(afterRead.stabilityDays, 36)
+    assert.equal(afterRead.usageBonusDays, 24)
+    assert.equal(afterRead.stabilityDays, 144)
     assert.equal(afterRead.lastVerifiedAt, created.lastVerifiedAt)
 
     const f1 = await service.feedback(id, { kind: 'useful', query: '提交' }, model)
     assert.equal(f1.memory.useCount, 2)
-    assert.equal(f1.memory.stabilityDays, 42)
+    assert.equal(f1.memory.stabilityDays, 168)
     assert.equal(f1.memory.lastVerifiedAt, created.lastVerifiedAt)
 
     const f2 = await service.feedback(id, { kind: 'useful', query: '提交' }, model)
     assert.equal(f2.memory.useCount, 2)
-    assert.equal(f2.memory.stabilityDays, 42)
+    assert.equal(f2.memory.stabilityDays, 168)
     assert.equal(f2.memory.lastVerifiedAt, created.lastVerifiedAt)
 
     for (let i = 0; i < 4; i += 1) service.read(id, model)
     const capped = service.getMemory(id)
     assert.equal(capped.useCount, 6)
-    assert.equal(capped.usageBonusDays, 30)
-    assert.equal(capped.stabilityDays, 60)
+    assert.equal(capped.usageBonusDays, 120)
+    assert.equal(capped.stabilityDays, 240)
     assert.ok(capped.stabilityDays <= created.baseStabilityDays * 2 + 1e-9)
     assert.equal(capped.lastVerifiedAt, created.lastVerifiedAt)
   } finally {
@@ -102,12 +102,12 @@ test('expired use bonus drops back but keeps human confirmation lift', async () 
     const id = m.memory.id
     service.read(id, model)
     const used = service.getMemory(id)
-    assert.equal(used.stabilityDays, 36)
-    assert.equal(used.usageBonusDays, 6)
+    assert.equal(used.stabilityDays, 144)
+    assert.equal(used.usageBonusDays, 24)
 
     const confirmed = service.humanAction('confirm', id, {}, human)
-    assert.equal(confirmed.stabilityDays, 54)
-    assert.equal(confirmed.usageBonusDays, 6)
+    assert.equal(confirmed.stabilityDays, 216)
+    assert.equal(confirmed.usageBonusDays, 24)
     assert.equal(confirmed.lastVerifiedAt, used.lastVerifiedAt)
 
     advance(15 * DAY)
@@ -115,7 +115,7 @@ test('expired use bonus drops back but keeps human confirmation lift', async () 
     const after = service.getMemory(id)
     assert.equal(after.status, 'active')
     assert.equal(after.usageBonusDays, 0)
-    assert.equal(after.stabilityDays, 48)
+    assert.equal(after.stabilityDays, 192)
     assert.equal(after.lastVerifiedAt, confirmed.lastVerifiedAt)
   } finally {
     close()
@@ -129,8 +129,8 @@ test('decay only downgrades to stale; never archives, never creates proposals', 
       title: '临时排查', content: '先看日志再重启服务。', scope: 'workspace',
     }, human)
     const id = m.memory.id
-    advance(40 * DAY)
-    const result = service.store.decay({ now: BASE + 40 * DAY })
+    advance(100 * DAY)
+    const result = service.store.decay({ now: BASE + 100 * DAY })
     assert.equal(result.archived, 0)
     assert.equal(service.getMemory(id).status, 'stale')
   } finally {
@@ -174,15 +174,15 @@ test('T0, locked and candidate memories skip usage bonus and decay', async () =>
       const m = service.getMemory(id)
       assert.equal(m.usageBonusDays, 0)
     }
-    assert.equal(service.getMemory(locked.memory.id).stabilityDays, 30)
-    assert.equal(service.getMemory(candidate.memory.id).stabilityDays, 30)
+    assert.equal(service.getMemory(locked.memory.id).stabilityDays, 120)
+    assert.equal(service.getMemory(candidate.memory.id).stabilityDays, 120)
 
     advance(100 * DAY)
     service.store.decay({ now: BASE + 100 * DAY })
     assert.equal(service.getMemory(t0.memory.id).status, 'active')
     assert.equal(service.getMemory(t0.memory.id).R, 1)
     assert.equal(service.getMemory(locked.memory.id).status, 'active')
-    assert.equal(service.getMemory(locked.memory.id).stabilityDays, 30)
+    assert.equal(service.getMemory(locked.memory.id).stabilityDays, 120)
     assert.equal(service.getMemory(candidate.memory.id).status, 'candidate')
   } finally {
     close()
@@ -203,14 +203,14 @@ test('wrong/outdated halves confirmed stability, clears use bonus and speeds up 
 
     service.read(id, model)
     const used = service.getMemory(id)
-    assert.equal(used.stabilityDays, 36)
-    assert.equal(used.usageBonusDays, 6)
+    assert.equal(used.stabilityDays, 144)
+    assert.equal(used.usageBonusDays, 24)
     const verifiedAt = used.lastVerifiedAt
 
     const wrong = await service.feedback(id, { kind: 'wrong', reason: '已经改了' }, model)
     assert.equal(wrong.memory.status, 'stale')
-    assert.equal(wrong.memory.stabilityDays, 15)
-    assert.equal(wrong.memory.baseStabilityDays, 15)
+    assert.equal(wrong.memory.stabilityDays, 60)
+    assert.equal(wrong.memory.baseStabilityDays, 60)
     assert.equal(wrong.memory.usageBonusDays, 0)
     assert.equal(wrong.memory.lastVerifiedAt, verifiedAt)
 
@@ -218,16 +218,16 @@ test('wrong/outdated halves confirmed stability, clears use bonus and speeds up 
     advance(5 * DAY)
     service.store.decay({ now: BASE + 5 * DAY })
     const afterDecay = service.getMemory(id)
-    assert.equal(afterDecay.stabilityDays, 15)
+    assert.equal(afterDecay.stabilityDays, 60)
     assert.equal(afterDecay.usageBonusDays, 0)
     service.read(id, human)
     const afterHumanRead = service.getMemory(id)
-    assert.equal(afterHumanRead.stabilityDays, 15)
+    assert.equal(afterHumanRead.stabilityDays, 60)
     assert.equal(afterHumanRead.usageBonusDays, 0)
 
-    // 第 21 天：惩罚后的条目 R 已低于归档阈值，对照组只是待复核，证明衰减确实加速
-    advance(16 * DAY)
-    service.store.decay({ now: BASE + 21 * DAY })
+    // 第 100 天：惩罚后的条目 R 已低于归档阈值，对照组只是待复核，证明衰减确实加速
+    advance(95 * DAY)
+    service.store.decay({ now: BASE + 100 * DAY })
     assert.equal(service.getMemory(id).status, 'stale')
     const controlNow = service.getMemory(controlId)
     assert.equal(controlNow.status, 'stale')
@@ -246,21 +246,21 @@ test('human confirm restores active after penalty and allows recent use bonus ag
     const id = m.memory.id
     service.read(id, model)
     const wrong = await service.feedback(id, { kind: 'wrong', reason: '口径变了' }, model)
-    assert.equal(wrong.memory.stabilityDays, 15)
-    assert.equal(wrong.memory.baseStabilityDays, 15)
+    assert.equal(wrong.memory.stabilityDays, 60)
+    assert.equal(wrong.memory.baseStabilityDays, 60)
 
     const confirmed = service.humanAction('confirm', id, {}, human)
     assert.equal(confirmed.status, 'active')
-    assert.equal(confirmed.stabilityDays, 22.5)
-    assert.equal(confirmed.baseStabilityDays, 15)
+    assert.equal(confirmed.stabilityDays, 90)
+    assert.equal(confirmed.baseStabilityDays, 60)
     assert.equal(confirmed.usageBonusDays, 0)
 
     service.read(id, model)
     const usedAgain = service.getMemory(id)
     assert.equal(usedAgain.status, 'active')
     assert.equal(usedAgain.useCount, 2)
-    assert.equal(usedAgain.usageBonusDays, 6)
-    assert.equal(usedAgain.stabilityDays, 28.5)
+    assert.equal(usedAgain.usageBonusDays, 24)
+    assert.equal(usedAgain.stabilityDays, 114)
   } finally {
     close()
   }
@@ -275,13 +275,13 @@ test('outdated on active penalizes once; repeated negative feedback on stale doe
     const id = m.memory.id
     const first = await service.feedback(id, { kind: 'outdated', reason: '已升级 v2' }, model)
     assert.equal(first.memory.status, 'stale')
-    assert.equal(first.memory.stabilityDays, 15)
-    assert.equal(first.memory.baseStabilityDays, 15)
+    assert.equal(first.memory.stabilityDays, 60)
+    assert.equal(first.memory.baseStabilityDays, 60)
 
     const second = await service.feedback(id, { kind: 'wrong', reason: '再次否定' }, model)
     assert.equal(second.memory.status, 'stale')
-    assert.equal(second.memory.stabilityDays, 15)
-    assert.equal(second.memory.baseStabilityDays, 15)
+    assert.equal(second.memory.stabilityDays, 60)
+    assert.equal(second.memory.baseStabilityDays, 60)
     assert.equal(second.memory.feedbackStats.wrong, 1)
     assert.equal(second.memory.feedbackStats.outdated, 1)
   } finally {
@@ -336,7 +336,7 @@ test('useless only lowers confidence and strength; other negative feedback respe
     }
     assert.ok(lockErr)
     assert.equal(service.getMemory(locked.memory.id).status, 'active')
-    assert.equal(service.getMemory(locked.memory.id).stabilityDays, 30)
+    assert.equal(service.getMemory(locked.memory.id).stabilityDays, 120)
 
     const candidate = await service.remember({
       title: '候选经验', content: '候选条目不参与负反馈稳定期惩罚。', scope: 'workspace',
@@ -344,8 +344,8 @@ test('useless only lowers confidence and strength; other negative feedback respe
     assert.equal(candidate.memory.status, 'candidate')
     const candidateStale = await service.feedback(candidate.memory.id, { kind: 'wrong', reason: '不准确' }, model)
     assert.equal(candidateStale.memory.status, 'stale')
-    assert.equal(candidateStale.memory.stabilityDays, 30)
-    assert.equal(candidateStale.memory.baseStabilityDays, 30)
+    assert.equal(candidateStale.memory.stabilityDays, 120)
+    assert.equal(candidateStale.memory.baseStabilityDays, 120)
     assert.equal(candidateStale.memory.usageBonusDays, 0)
   } finally {
     close()

@@ -65,7 +65,7 @@ test('spaced review resets decay anchor only after explicit useful feedback', as
       title: '部署规则', content: '发布前先跑全量测试。', scope: 'workspace',
     }, human)
     const id = m.memory.id
-    advance(20 * DAY)
+    advance(70 * DAY)
     const beforeFeedback = service.getMemory(id)
     assert.ok(beforeFeedback.R < 0.6)
 
@@ -86,14 +86,14 @@ test('legacy review mode keeps lastVerifiedAt as decay anchor', async () => {
       title: '部署规则', content: '发布前先跑全量测试。', scope: 'workspace',
     }, human)
     const id = m.memory.id
-    advance(20 * DAY)
+    advance(70 * DAY)
     const before = service.getMemory(id)
     await service.feedback(id, { kind: 'useful', query: '发布' }, model)
     const after = service.getMemory(id)
     // 起点仍是 lastVerifiedAt，没有重置；R 只因使用奖励延长稳定期而变化
     assert.equal(after.lastVerifiedAt, before.lastVerifiedAt)
     assert.ok(after.R < 0.7)
-    assert.ok(Math.abs(after.R - Math.exp(-20 / after.stabilityDays)) < 1e-4)
+    assert.ok(Math.abs(after.R - Math.exp(-70 / after.stabilityDays)) < 1e-4)
   } finally {
     close()
   }

@@ -43,6 +43,11 @@ code,pre{font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",Menl
 .small{font-size:12px}
 .eyebrow{display:block;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent-2);opacity:.85;margin-bottom:2px}
 .error-text{color:var(--danger)}
+.callout{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.6;background:rgba(255,255,255,.03);margin-top:8px}
+.callout.bad{color:#ffc4cf;border-color:rgba(255,107,129,.4);background:rgba(255,107,129,.08)}
+.kv-list{display:flex;flex-direction:column;gap:5px}
+.kv-row{display:flex;gap:10px;justify-content:space-between;border-bottom:1px dashed var(--line);padding:4px 0;font-size:12.5px;overflow-wrap:anywhere}
+.kv-row>span:first-child{flex:0 0 auto}
 
 /* ---------- chrome ---------- */
 .topbar{
@@ -427,6 +432,10 @@ label{font-size:12.5px;color:var(--muted)}
     { id: 'review', icon: '✓', label: '候选', simple: true },
     { id: 'almanac', icon: '↻', label: '星历' },
     { id: 'audit', icon: '⌕', label: '审计' },
+    { id: 'router', icon: '⇢', label: '路由' },
+    { id: 'cognition', icon: '◈', label: '认知' },
+    { id: 'reflector', icon: '⟳', label: '反思' },
+    { id: 'proactive', icon: '◉', label: '主动' },
     { id: 'settings', icon: '⚙︎', label: '星坊' },
     { id: 'import', icon: '⇩', label: '导入' },
     { id: 'guide', icon: '?', label: '指南' },
@@ -522,6 +531,8 @@ label{font-size:12.5px;color:var(--muted)}
     reviewStatus: 'pending',
     auditEvents: [],
     auditFilters: { type: '', scope: '', query: '' },
+    routerQuery: '',
+    cognitionLayer: 'semantic',
   };
 
   /* ------------------------------------------------------------------ helpers */
@@ -714,6 +725,7 @@ label{font-size:12.5px;color:var(--muted)}
     const renderers = {
       simple: renderSimple, starmap: renderStarmap, memories: renderMemories, review: renderReview,
       almanac: renderAlmanac, audit: renderAudit, settings: renderSettings,
+      router: renderRouter, cognition: renderCognition, reflector: renderReflector, proactive: renderProactive,
       import: renderImport, guide: renderGuide,
     };
     const fn = renderers[state.tab] || renderStarmap;
@@ -2289,6 +2301,265 @@ label{font-size:12.5px;color:var(--muted)}
     } catch (e) {
       $('#usageDoc').innerHTML = `<div class="empty">说明书读取失败：${esc(e.message)}</div>`;
     }
+  }
+
+  /* ---------------------------------------------------------- 0.4.0 四引擎 */
+  async function engineAction(path, body, okMsg, seq) {
+    try {
+      await api(path, { method: 'POST', body: body || {} });
+      toast(okMsg || '操作已执行', 'success');
+      await renderCurrentTab();
+    } catch (e) { toast(e.message || String(e), 'error'); }
+  }
+  function kvRow(k, v) { return `<div class="kv-row"><span class="muted">${esc(k)}</span><span>${v}</span></div>`; }
+
+  async function renderRouter(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('⇢ 路由', '路由引擎', '检索时如何挑出最相关的记忆；输入查询词即可看到每一路的得分与加权依据。') + `
+      <section class="card settings-card">
+        <h2>路由诊断</h2>
+        <p class="hint">输入查询词，查看基分、规则加权与一跳实体扩展的逐条轨迹。</p>
+        <div class="toolbar">
+          <input id="routerQuery" class="grow" type="search" placeholder="输入查询词，例如：诺亚回归" aria-label="查询词" value="${esc(state.routerQuery)}">
+          <select id="routerScope" aria-label="作用域"><option value="">全部作用域</option></select>
+          <button type="button" id="routerDiag" class="btn primary sm">诊断</button>
+        </div>
+        <div id="routerStats" class="stat-grid" style="margin-top:12px"></div>
+        <div id="routerResult" class="muted small" style="margin-top:12px">输入查询词并点「诊断」。</div>
+      </section>`;
+    const scopeSel = $('#routerScope');
+    scopeSel.innerHTML = selectOptions(scopeList(), '', '全部作用域');
+    const resultEl = $('#routerResult');
+    const runDiag = async () => {
+      const q = $('#routerQuery').value.trim();
+      state.routerQuery = q;
+      if (!q) { resultEl.innerHTML = '<span class="muted">请先输入查询词。</span>'; return; }
+      resultEl.innerHTML = loadingHtml('路由诊断中…');
+      try {
+        const scope = $('#routerScope').value;
+        const r = await api('/api/router/diag?q=' + encodeURIComponent(q) + (scope ? '&scope=' + encodeURIComponent(scope) : ''));
+        if (seq !== state.seq) return;
+        const d = r.diag || {};
+        const trace = d.trace || {};
+        const rows = (d.results || []).map((m) => {
+          const rt = m.router || {};
+          const bits = [
+            `基分 ${fmtNum(rt.baseScore)}`,
+            `得分 ${fmtNum(rt.score)}`,
+            rt.boost ? `加权 +${fmtNum(rt.boost)}` : '',
+            rt.origin === 'one-hop' ? '一跳扩展' : '',
+            rt.viaEntity ? `经实体 ${esc(rt.viaEntity)}` : '',
+          ].filter(Boolean).join(' · ');
+          return `<div class="mini-mem"><div class="mini-head"><b>${esc(m.title || shortId(m.id))}</b><span class="chip soft">${fmtNum(m.score)}</span></div><div class="mini-content">${bits}${rt.rule ? ` · 规则 ${esc(rt.rule.title || rt.rule.id || '')}` : ''}</div></div>`;
+        }).join('');
+        const rules = (trace.rules || []).map((rule) => `<li>${esc(rule.title || rule.id || rule)}</li>`).join('');
+        const hop = trace.oneHop || {};
+        resultEl.innerHTML = `
+          <div class="kv-list">
+            ${kvRow('查询', esc(trace.query || q))}
+            ${kvRow('基分命中', esc(trace.baseCount ?? '—'))}
+            ${kvRow('一跳扩展', `${hop.enabled ? '开启' : '关闭'} · 新增 ${esc(hop.added ?? 0)}`) + (Array.isArray(hop.entities) && hop.entities.length ? ` <span class="muted">实体：${esc(hop.entities.slice(0, 6).join('、'))}</span>` : '')}
+          </div>
+          ${rules ? `<p class="hint" style="margin-top:8px">命中规则：<ul class="warn-list">${rules}</ul></p>` : ''}
+          <div style="margin-top:10px">${rows || '<div class="empty">没有命中记忆。</div>'}</div>`;
+      } catch (e) { if (seq === state.seq) resultEl.innerHTML = `<div class="callout bad">${esc(e.message || String(e))}</div>`; }
+    };
+    $('#routerDiag').addEventListener('click', runDiag);
+    $('#routerQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') runDiag(); });
+    const engRes = await api('/api/engines').catch(() => ({}));
+    if (seq !== state.seq) return;
+    const r = (engRes.engines || {}).router || {};
+    $('#routerStats').innerHTML = `
+      <div class="stat-card"><div class="k">路由引擎</div><div class="v ${r.enabled ? 'good' : 'warnv'}">${r.enabled ? '已启用' : '已关闭'}</div></div>
+      <div class="stat-card"><div class="k">一跳扩展</div><div class="v ${r.oneHop ? 'good' : ''}">${r.oneHop ? '开启' : '关闭'}</div></div>`;
+    if (state.routerQuery) runDiag();
+  }
+
+  async function renderCognition(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('◈ 认知', '认知引擎', '把记忆连成知识图谱，自动派生认知画像；关系由引擎提取，人工可确认或删除。') + loadingHtml('读取认知状态…');
+    const [engRes, profileRes] = await Promise.all([
+      api('/api/engines').catch(() => ({})),
+      api('/api/profile').catch(() => ({})),
+    ]);
+    if (seq !== state.seq) return;
+    const cog = (engRes.engines || {}).cognition || {};
+    const profile = profileRes.profile || {};
+    const profileItems = profile.items || {};
+    const profileList = (key, label) => {
+      const arr = profileItems[key] || [];
+      if (!arr.length) return '';
+      return `<div class="drawer-section"><h4>${esc(label)}（${arr.length}）</h4><div class="list">${arr.map((x) => `<div class="mini-mem"><div class="mini-content">${esc(x.text || x.title || (x.content ? x.title + '：' + x.content : x))}</div></div>`).join('')}</div></div>`;
+    };
+    const edges = cog.edges || {};
+    view.innerHTML = viewHead('◈ 认知', '认知引擎', '把记忆连成知识图谱，自动派生认知画像；关系由引擎提取，人工可确认或删除。') + `
+      <section class="card settings-card">
+        <h2>运行状态</h2>
+        <div class="stat-grid">
+          <div class="stat-card"><div class="k">认知引擎</div><div class="v ${cog.enabled ? 'good' : 'warnv'}">${cog.enabled ? '已启用' : '已关闭'}</div></div>
+          <div class="stat-card"><div class="k">语义关系</div><div class="v">${Number(edges.total) || 0}</div></div>
+          <div class="stat-card"><div class="k">生效关系</div><div class="v good">${Number(edges.active) || 0}</div></div>
+          <div class="stat-card"><div class="k">候选关系</div><div class="v">${Number(edges.candidate) || 0}</div></div>
+          <div class="stat-card"><div class="k">画像重算</div><div class="v">${Number(cog.recomputeCount) || 0}</div></div>
+        </div>
+        <p class="muted small" style="margin-top:8px">关系模型：${esc(cog.relationModel || '—')} · 相似度阈值：${esc(cog.relationSimilarity ?? '—')}</p>
+      </section>
+      <section class="card settings-card" style="margin-top:12px">
+        <div class="section-head"><h2>认知画像</h2><button type="button" class="btn sm" id="profileRebuild">重算画像</button></div>
+        <p class="hint">由生效记忆按目标/偏好/避免/决策/规则确定性聚合，可整体重算。</p>
+        <div id="profileBox">${profile.text ? `<pre class="ledger-content">${esc(profile.text)}</pre>` : '<p class="muted small">暂无画像内容，可点「重算画像」。</p>'}${profile.generatedAt ? `<p class="muted small">生成于 ${esc(fmtTime(profile.generatedAt))}${profile.truncated ? ' · 已截断' : ''}</p>` : ''}</div>
+        <div style="margin-top:8px">
+          ${profileList('goals', '目标')}${profileList('preferences', '偏好')}${profileList('avoid', '避免')}${profileList('decisions', '决策')}${profileList('rules', '规则')}${profileList('hot', '近期关注')}
+        </div>
+      </section>
+      <section class="card settings-card" style="margin-top:12px">
+        <div class="section-head"><h2>知识图谱</h2><div class="head-actions">
+          <select id="graphLayer" aria-label="图谱层"><option value="semantic"${state.cognitionLayer === 'semantic' ? ' selected' : ''}>语义关系</option><option value="provenance"${state.cognitionLayer === 'provenance' ? ' selected' : ''}>来源脉络</option></select>
+          <button type="button" class="btn sm ghost" id="graphRefresh">刷新</button>
+        </div></div>
+        <div id="graphBox">${loadingHtml('读取图谱…')}</div>
+      </section>`;
+    $('#profileRebuild').addEventListener('click', async () => {
+      try { await api('/api/profile?rebuild=1'); toast('画像已重算', 'success'); await renderCurrentTab(); }
+      catch (e) { toast(e.message || String(e), 'error'); }
+    });
+    const loadGraph = async () => {
+      const box = $('#graphBox');
+      if (!box) return;
+      box.innerHTML = loadingHtml('读取图谱…');
+      try {
+        const g = await api('/api/graph?layer=' + encodeURIComponent(state.cognitionLayer));
+        if (seq !== state.seq) return;
+        const graph = g.graph || {};
+        const gs = graph.stats || {};
+        const nodeById = {};
+        for (const n of (graph.nodes || [])) nodeById[n.id] = n.label || shortId(n.id);
+        const labelOf = (id) => nodeById[id] || (String(id || '').startsWith('entity:') ? String(id).slice(7) : shortId(id));
+        const rows = (graph.edges || []).map((e) => {
+          const canConfirm = e.status === 'candidate';
+          return `<div class="mini-mem"><div class="mini-head">
+            <b>${esc(labelOf(e.from))}</b> → <b>${esc(labelOf(e.to))}</b>
+            <span class="chip soft">${esc(e.predicate || '关联')}</span>${statusBadge(e.status)}
+            <span class="muted small">${fmtNum(e.confidence)}</span>
+          </div><div class="mini-content"><span class="muted small">${esc(e.id)}</span> · ${esc(e.layer || '')}
+            ${canConfirm ? `<button type="button" class="btn sm" data-edge-confirm="${esc(e.id)}">确认</button>` : ''}
+            <button type="button" class="btn sm danger" data-edge-drop="${esc(e.id)}">删除</button>
+          </div></div>`;
+        }).join('');
+        box.innerHTML = `
+          <div class="map-meta"><span class="muted">记忆节点 ${Number(gs.memoryNodes) || 0} · 实体节点 ${Number(gs.entityNodes) || 0} · 关系 ${Number(gs.edges) || 0}（生效 ${Number(gs.active) || 0} / 候选 ${Number(gs.candidates) || 0}）</span></div>
+          <div style="margin-top:8px">${rows || '<div class="empty">当前层没有可显示的关系。</div>'}</div>`;
+        box.querySelectorAll('[data-edge-confirm]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/edges/confirm', { id: btn.getAttribute('data-edge-confirm') }, '关系已确认', seq)));
+        box.querySelectorAll('[data-edge-drop]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/edges/drop', { id: btn.getAttribute('data-edge-drop') }, '关系已删除', seq)));
+      } catch (e) { if (seq === state.seq) box.innerHTML = `<div class="callout bad">${esc(e.message || String(e))}</div>`; }
+    };
+    $('#graphLayer').addEventListener('change', (e) => { state.cognitionLayer = e.target.value; loadGraph(); });
+    $('#graphRefresh').addEventListener('click', loadGraph);
+    loadGraph();
+  }
+
+  async function renderReflector(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('⟳ 反思', '反思引擎', '从反复出现的经验中提炼规则；经验与规则都需要人工确认才会生效。') + loadingHtml('读取反思状态…');
+    const [rulesRes, expRes] = await Promise.all([
+      api('/api/rules').catch(() => ({})),
+      api('/api/experiences').catch(() => ({})),
+    ]);
+    if (seq !== state.seq) return;
+    const rf = rulesRes.reflector || {};
+    const rules = rulesRes.rules || [];
+    const experiences = expRes.experiences || [];
+    const rc = rf.counts || {};
+    const ruleRows = rules.map((m) => {
+      const meta = m.meta || {};
+      const st = meta.ruleStatus || 'active';
+      return `<div class="mini-mem"><div class="mini-head"><b>${esc(m.title || shortId(m.id))}</b><span class="chip soft">${esc(meta.effect || '—')}</span><span class="chip soft">权重 ${fmtNum(meta.weight)}</span><span class="chip ${st === 'active' ? '' : 'soft'}">${esc(st)}</span></div>
+        <div class="mini-content">${esc(m.content || '')}</div>
+        <div class="mini-content"><span class="muted small">${esc(m.id)}</span>
+          ${st !== 'paused' ? `<button type="button" class="btn sm" data-rule-action="pause" data-id="${esc(m.id)}">暂停</button>` : `<button type="button" class="btn sm" data-rule-action="resume" data-id="${esc(m.id)}">恢复</button>`}
+          ${st !== 'retired' ? `<button type="button" class="btn sm danger" data-rule-action="retire" data-id="${esc(m.id)}">退役</button>` : ''}
+        </div></div>`;
+    }).join('');
+    const expRows = experiences.map((m) => {
+      const meta = m.meta || {};
+      return `<div class="mini-mem"><div class="mini-head"><b>${esc(m.title || shortId(m.id))}</b><span class="chip soft">${esc(meta.experienceType || 'step')}</span>${statusBadge(m.status)}<span class="chip soft">权重 ${fmtNum(meta.weight)}</span></div>
+        <div class="mini-content">${esc(m.content || '')}</div>
+        <div class="mini-content"><span class="muted small">${esc(m.id)}</span>
+          ${m.status === 'active' ? `<button type="button" class="btn sm" data-exp-promote="${esc(m.id)}">提炼为规则</button>` : ''}
+          <button type="button" class="btn sm danger" data-exp-drop="${esc(m.id)}">弃用</button>
+        </div></div>`;
+    }).join('');
+    view.innerHTML = viewHead('⟳ 反思', '反思引擎', '从反复出现的经验中提炼规则；经验与规则都需要人工确认才会生效。', '<button type="button" class="btn sm" id="reflectDry">试运行反思</button><button type="button" class="btn primary sm" id="reflectRun">运行反思</button>') + `
+      <section class="card settings-card">
+        <h2>运行状态</h2>
+        <div class="stat-grid">
+          <div class="stat-card"><div class="k">反思引擎</div><div class="v ${rf.enabled ? 'good' : 'warnv'}">${rf.enabled ? '已启用' : '已关闭'}</div></div>
+          <div class="stat-card"><div class="k">生效经验</div><div class="v">${Number(rc.activeExperiences) || 0}</div></div>
+          <div class="stat-card"><div class="k">候选经验</div><div class="v">${Number(rc.candidateExperiences) || 0}</div></div>
+          <div class="stat-card"><div class="k">生效规则</div><div class="v">${Number(rc.activeRules) || 0}</div></div>
+          <div class="stat-card"><div class="k">规则候选</div><div class="v">${Number(rc.ruleCandidates) || 0}</div></div>
+        </div>
+        <p class="muted small" style="margin-top:8px">最少独立证据 ${esc(rf.minIndependentEvidence ?? '—')} · 最近运行 ${esc(fmtTime(rf.lastRunAt))}</p>
+      </section>
+      <section class="card settings-card" style="margin-top:12px">
+        <h2>规则（${rules.length}）</h2>
+        <p class="hint">规则影响路由加权、画像取舍与主动额度，仅人类可启停。</p>
+        <div class="list">${ruleRows || '<div class="empty">暂无规则；反思从经验中提炼候选规则。</div>'}</div>
+      </section>
+      <section class="card settings-card" style="margin-top:12px">
+        <h2>经验（${experiences.length}）</h2>
+        <div class="list">${expRows || '<div class="empty">暂无经验记录。</div>'}</div>
+      </section>`;
+    $('#reflectRun').addEventListener('click', () => engineAction('/api/reflect/run', {}, '反思已完成', seq));
+    $('#reflectDry').addEventListener('click', () => engineAction('/api/reflect/run', { dryRun: true }, '试运行已完成（未落库）', seq));
+    view.querySelectorAll('[data-rule-action]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/rules/action', { id: btn.getAttribute('data-id'), action: btn.getAttribute('data-rule-action') }, '规则已更新', seq)));
+    view.querySelectorAll('[data-exp-promote]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/experiences/promote', { id: btn.getAttribute('data-exp-promote') }, '已提炼为规则', seq)));
+    view.querySelectorAll('[data-exp-drop]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/experiences/drop', { id: btn.getAttribute('data-exp-drop'), reason: '面板弃用' }, '经验已弃用', seq)));
+  }
+
+  async function renderProactive(seq) {
+    const view = $('#view');
+    view.innerHTML = viewHead('◉ 主动', '主动引擎', '记忆可在合适时机主动提醒或追问；这里管理事项、暂停与答复。') + loadingHtml('读取主动引擎…');
+    const r = await api('/api/proactive').catch(() => ({}));
+    if (seq !== state.seq) return;
+    const status = r.status || {};
+    const items = r.items || [];
+    const counts = status.counts || {};
+    const next = status.next || [];
+    const itemRows = items.map((it) => {
+      const payload = it.payload || {};
+      const title = payload.title || payload.message || it.goalId || shortId(it.id);
+      const canAnswer = it.status === 'delivered' || it.status === 'pending';
+      return `<div class="mini-mem"><div class="mini-head"><b>${esc(title)}</b>${statusBadge(it.status)}<span class="chip soft">L${esc(it.level)}</span></div>
+        <div class="mini-content">${esc(payload.content || payload.body || '')}</div>
+        <div class="mini-content"><span class="muted small">${esc(it.id)} · ${esc(it.scope || '')} · ${esc(fmtTime(it.createdAt))}</span>
+          ${canAnswer ? `<button type="button" class="btn sm" data-pro-answer="${esc(it.id)}">答复</button>` : ''}
+          ${it.status === 'queued' || it.status === 'pending' ? `<button type="button" class="btn sm" data-pro-confirm="${esc(it.id)}">确认</button>` : ''}
+        </div></div>`;
+    }).join('');
+    const nextRows = next.map((g) => `<li>${esc(g.title || g.goalId)} · ${esc(g.reason || '')}${g.dueAt ? ` · ${esc(fmtTime(g.dueAt))}` : ''}</li>`).join('');
+    view.innerHTML = viewHead('◉ 主动', '主动引擎', '记忆可在合适时机主动提醒或追问；这里管理事项、暂停与答复。', `<button type="button" class="btn sm" id="proPause">暂停</button><button type="button" class="btn sm" id="proResume">恢复</button>`) + `
+      <section class="card settings-card">
+        <h2>运行状态</h2>
+        <div class="stat-grid">
+          <div class="stat-card"><div class="k">主动引擎</div><div class="v ${status.enabled ? 'good' : 'warnv'}">${status.enabled ? '已启用' : '已关闭'}</div></div>
+          <div class="stat-card"><div class="k">暂停</div><div class="v ${status.paused ? 'warnv' : ''}">${status.paused ? '已暂停' : '运行中'}</div></div>
+          <div class="stat-card"><div class="k">目标数</div><div class="v">${Number(counts.goals) || 0}</div></div>
+          <div class="stat-card"><div class="k">待送达</div><div class="v">${Number(counts.queued) || 0}</div></div>
+          <div class="stat-card"><div class="k">待答复</div><div class="v">${Number(counts.pending) || 0}</div></div>
+          <div class="stat-card"><div class="k">已答复</div><div class="v">${Number(counts.answered) || 0}</div></div>
+        </div>
+        <p class="muted small" style="margin-top:8px">扫描间隔 ${esc(status.tickMinutes ?? '—')} 分钟 · 最近扫描 ${esc(fmtTime(status.lastTickAt))}${status.fuse && status.fuse.paused ? ` · 熔断：${esc(status.fuse.reason || '已暂停')}` : ''}</p>
+      </section>
+      ${nextRows ? `<section class="card settings-card" style="margin-top:12px"><h2>即将触发</h2><ul class="warn-list">${nextRows}</ul></section>` : ''}
+      <section class="card settings-card" style="margin-top:12px">
+        <h2>主动事项（${items.length}）</h2>
+        <div class="list">${itemRows || '<div class="empty">暂无主动事项。</div>'}</div>
+      </section>`;
+    $('#proPause').addEventListener('click', () => engineAction('/api/proactive/pause', { reason: '面板暂停' }, '已暂停', seq));
+    $('#proResume').addEventListener('click', () => engineAction('/api/proactive/resume', {}, '已恢复', seq));
+    view.querySelectorAll('[data-pro-answer]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/proactive/answer', { id: btn.getAttribute('data-pro-answer'), response: 'done' }, '已记录答复', seq)));
+    view.querySelectorAll('[data-pro-confirm]').forEach((btn) => btn.addEventListener('click', () => engineAction('/api/proactive/confirm', { id: btn.getAttribute('data-pro-confirm') }, '已确认', seq)));
   }
 
   /* ------------------------------------------------------------------ settings */

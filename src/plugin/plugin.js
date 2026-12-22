@@ -322,11 +322,57 @@ export function setupPlugin(ctx, entryConfig = {}) {
       proactive: {
         list: (options = {}, context = {}) => service.proactiveList(options, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
         answer: (id, payload = {}, context = {}) => service.proactiveAnswer(id, payload, { workspaceScope: workspaceScopeFor(getConfig()), source: 'plugin', ...context }),
-        subscribe: (listener) => {
-          // 轻量订阅：facade 调用方轮询/回放 recent 事件即可；这里保留函数签名，供宿主扩展。
+        /**
+         * 真事件流订阅（轮询事件账本，不改引擎）：
+         * - 首帧仍发 snapshot，兼容旧调用方的初始化逻辑；
+         * - 之后按 seq 游标增量推送 proactive 事件，只推订阅之后新写入的事件；
+         * - 返回的取消函数与插件 dispose 都会停止轮询；
+         * - 订阅者异常与轮询异常都被隔离，不影响引擎主流程。
+         */
+        subscribe: (listener, options = {}) => {
           if (typeof listener !== 'function') return () => {}
-          try { listener({ type: 'snapshot', status: service.proactiveStatus({}) }) } catch { /* ignore */ }
-          return () => {}
+          const opts = options && typeof options === 'object' ? options : {}
+          const pollMs = Math.max(250, Math.min(60000, Number(opts.pollMs) || 2000))
+          const allowed = Array.isArray(opts.scopes) && opts.scopes.length
+            ? opts.scopes.map(String)
+            : opts.scope ? [String(opts.scope)] : null
+          const visible = (ev) => !allowed || ev.scope == null || allowed.includes(String(ev.scope))
+          const safeEmit = (frame) => {
+            try { listener(frame) } catch { /* 订阅者异常不影响引擎 */ }
+          }
+          // snapshot 首帧（保持旧语义）
+          safeEmit({ type: 'snapshot', status: service.proactiveStatus({}) })
+          // seq 游标：订阅时刻的最大 seq，只推新事件
+          let cursor = 0
+          try {
+            const head = service.listEvents({ type: 'proactive', order: 'desc', limit: 1 })
+            cursor = head.length ? Number(head[0].seq) || 0 : 0
+          } catch { /* ignore */ }
+          let stopped = disposed
+          const timer = setInterval(() => {
+            if (stopped || disposed) return
+            try {
+              // 倒序取最近 500 条，筛出游标之后的新事件，再按 seq 升序回放。
+              const rows = service.listEvents({ type: 'proactive', order: 'desc', limit: 500 })
+              const fresh = rows.filter((e) => Number(e.seq) > cursor).sort((a, b) => a.seq - b.seq)
+              for (const e of fresh) {
+                cursor = Number(e.seq) || cursor
+                if (!visible(e)) continue
+                safeEmit({
+                  type: 'event',
+                  action: e.data?.action || '',
+                  seq: e.seq,
+                  time: e.time,
+                  scope: e.scope ?? null,
+                  data: e.data || {},
+                })
+              }
+            } catch { /* 轮询异常下一轮自愈 */ }
+          }, pollMs)
+          if (typeof timer.unref === 'function') timer.unref()
+          const cancel = () => { if (stopped) return; stopped = true; clearInterval(timer) }
+          cleanups.push(cancel)
+          return cancel
         },
       },
     }
