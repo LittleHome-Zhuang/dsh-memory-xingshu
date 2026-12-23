@@ -13,7 +13,7 @@ test('model only sees confirmed active memories while humans can see candidates'
   const dir = mkTmp()
   const service = new MemoryService({
     dataDir: dir,
-    entryConfig: { defaultScope: 'workspace:test', ui: { enabled: false }, capture: { enabled: false } },
+    entryConfig: { defaultScope: 'workspace:test', ui: { enabled: false }, capture: { enabled: false }, writeGate: { requireReview: true } },
     startTimer: false,
   })
   const human = { sessionId: 's1', workspaceScope: 'workspace:test', source: 'user' }

@@ -95,7 +95,7 @@ const MEMORY_HELP = [
   '  pick [start|today|stop|status|workers|merge] [--session id] [--sessions a,b] 拾星：整理/合并历史会话',
   '  recap                                   给出记忆卡/日记路径（不直接灌正文）',
   '  help                                     本帮助',
-  '注意：锁定红线仅人类可写；模型写入默认进入 candidate 待复核。',
+  '注意：锁定红线仅人类可写；复核默认关闭，写入直接生效（/memory config writeGate.requireReview true 可重新开启）。',
 ].join('\n')
 
 export function buildCommands(service, getConfig, panelUrl) {

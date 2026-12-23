@@ -14,6 +14,7 @@ test('housekeeping compacts evidence, ages candidates and prunes old audit event
     entryConfig: {
       defaultScope: 'workspace:test',
       ui: { enabled: false },
+      writeGate: { requireReview: true },
       capture: { enabled: false },
       vault: { enabled: false, dir: '' },
       pick: { provider: '', model: '', schedule: { enabled: false, hour: 23, minute: 30, mode: 'today', maxSessions: 1 } },

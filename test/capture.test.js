@@ -23,6 +23,7 @@ function setup(overrides = {}) {
     entryConfig: {
       defaultScope: 'workspace:test',
       ui: { enabled: false },
+      writeGate: { requireReview: true },
       capture: { enabled: true, includeAssistant: false, ...overrides },
     },
     startTimer: false,

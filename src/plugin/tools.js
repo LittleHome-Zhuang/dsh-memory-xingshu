@@ -137,7 +137,9 @@ export function buildTools(service, getConfig) {
 
     defineTool(service, cfg, {
       name: 'memory_remember',
-      description: '写记忆：人类/可信直接生效，模型写进候选待复核；锁定仅人类。先查重。',
+      description: cfg()?.writeGate?.requireReview === true
+        ? '写记忆：人类/可信直接生效，模型写进候选待复核；锁定仅人类。先查重。'
+        : '写记忆：直接生效（复核已关闭）；锁定仅人类。先查重。',
       parameters: {
         type: 'object',
         additionalProperties: false,

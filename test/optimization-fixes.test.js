@@ -13,6 +13,7 @@ function makeService(dir, extra = {}) {
     entryConfig: {
       defaultScope: 'workspace:test',
       ui: { enabled: false },
+      writeGate: { requireReview: true },
       capture: { enabled: false },
       vault: { enabled: false, dir: '' },
       pick: { provider: '', model: '', schedule: { enabled: false } },

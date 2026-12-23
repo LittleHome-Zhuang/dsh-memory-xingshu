@@ -1952,7 +1952,7 @@ label{font-size:12.5px;color:var(--muted)}
 
   async function renderReview(seq) {
     const view = $('#view');
-    view.innerHTML = viewHead('✓ 复核', '候选记忆', '提案机制已移除；这里只保留待确认的候选记忆。冲突裁决、合并与降级都由引擎直接完成并留审计。',
+    view.innerHTML = viewHead('✓ 复核', '候选记忆', '复核已关闭，新写入直接生效；这里只显示此前遗留的候选记忆，可在星坊重新开启 writeGate.requireReview。',
       '<button type="button" id="reviewRefresh" class="btn ghost sm">刷新</button>') + `
       <div id="candidateList">${loadingHtml('读取候选记忆…')}</div>`;
     $('#reviewRefresh').addEventListener('click', async () => { await refreshStatus(); await renderCurrentTab(); });

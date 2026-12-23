@@ -215,7 +215,7 @@ export function installNativePanel(ctx, service, getConfig) {
         },
         {
           type: 'callout',
-          text: `候选 ${statusCount.candidate ?? 0} · 过时 ${statusCount.stale ?? 0} · 已归档 ${statusCount.archived ?? 0}。模型写入会先进候选，需要人类确认；锁定红线写入即生效。`,
+          text: `候选 ${statusCount.candidate ?? 0} · 过时 ${statusCount.stale ?? 0} · 已归档 ${statusCount.archived ?? 0}。复核已关闭，写入直接生效；锁定红线仍仅人类可写。`,
           tone: 'info',
         },
       ].filter(Boolean),

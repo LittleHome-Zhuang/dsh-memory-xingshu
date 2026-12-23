@@ -66,9 +66,10 @@ export const DEFAULT_CONFIG = {
     maxTranscriptChars: 120000,
     schedule: { enabled: false, hour: 23, minute: 30, mode: 'today', maxSessions: 1 },
   },
-  // 仅保留红线来源约束；其余信任门项随 tier/提案一并删除。
+  // 写入门禁：红线来源约束 + 模型写入复核开关（默认关闭，直接生效）。
   writeGate: {
     redlineRequiresTrust: true,
+    requireReview: false,
   },
   ui: { enabled: true, host: '127.0.0.1', port: 4399 },
   trustDirs: [],

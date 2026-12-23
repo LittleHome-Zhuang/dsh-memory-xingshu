@@ -12,7 +12,7 @@ async function setup() {
   const dir = mkTmp()
   const service = new MemoryService({
     dataDir: dir,
-    entryConfig: { defaultScope: 'workspace:test', ui: { enabled: true, host: '127.0.0.1', port: 0 } },
+    entryConfig: { defaultScope: 'workspace:test', ui: { enabled: true, host: '127.0.0.1', port: 0 }, writeGate: { requireReview: true } },
     startTimer: false,
   })
   const panel = await startPanelServer({ service, getConfig: () => service.config, host: '127.0.0.1', port: 0 })

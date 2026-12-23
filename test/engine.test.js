@@ -12,7 +12,7 @@ function setup(overrides = {}) {
   const approvals = []
   const service = new MemoryService({
     dataDir: dir,
-    entryConfig: { defaultScope: 'workspace:test', ...overrides },
+    entryConfig: { defaultScope: 'workspace:test', writeGate: { requireReview: true }, ...overrides },
     approvalHandler: async (req) => { approvals.push(req); return 'allowed-once' },
     startTimer: false,
   })
@@ -147,6 +147,21 @@ test('locking a memory keeps it active and prevents stale', async () => {
     assert.throws(() => service.humanAction('stale', mem.memory.id, {}, human), /锁定|LOCKED/)
     service.humanAction('unlock', mem.memory.id, {}, human)
     assert.equal(service.getMemory(mem.memory.id).locked, false)
+  } finally {
+    service.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('review off by default: model writes go active, redline still requires human', async () => {
+  const { dir, service, human, model } = setup({ writeGate: { requireReview: false } })
+  try {
+    const mem = await service.remember({ title: '默认直写', content: '模型写入直接生效', scope: 'workspace' }, model)
+    assert.equal(mem.memory.status, 'active')
+    await assert.rejects(() => service.remember({ title: '红线', content: '不可改', locked: true, scope: 'workspace' }, model), /锁定|红线|TRUST/)
+    const t0 = await service.remember({ title: '红线', content: '不可改', locked: true, scope: 'workspace' }, human)
+    assert.equal(t0.memory.status, 'active')
+    assert.equal(t0.memory.locked, true)
   } finally {
     service.close()
     rmSync(dir, { recursive: true, force: true })

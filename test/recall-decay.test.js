@@ -15,7 +15,7 @@ function setup() {
   const service = new MemoryService({
     dataDir: dir,
     now: () => clock,
-    entryConfig: { defaultScope: 'workspace:test', ui: { enabled: false }, capture: { enabled: false } },
+    entryConfig: { defaultScope: 'workspace:test', ui: { enabled: false }, capture: { enabled: false }, writeGate: { requireReview: true } },
     startTimer: false,
   })
   const human = { sessionId: 's1', workspaceScope: 'workspace:test', source: 'user' }

@@ -410,19 +410,23 @@ export class MemoryService {
     let finalSource = source
     let approvedByHuman = false
 
-    // 无层级：人类/可信来源写入直接生效，模型写入进候选待复核。
+    // 无层级：默认关闭复核（writeGate.requireReview=false），写入直接生效；
+    // 仅当显式开启 requireReview 时，模型写入才进候选待复核。
     // 红线记忆（locked/redline）仅人类或可信目录可写。
     if (redline && !human && !trusted) {
       throw new MemoryError(ERROR_CODES.T0_REQUIRES_TRUST, '锁定/红线记忆仅允许人类或可信目录来源写入')
     }
+    const requireReview = cfg.writeGate?.requireReview === true
     let status
-    if (human || trusted) status = 'active'
+    if (human || trusted || !requireReview) status = 'active'
     else status = 'candidate'
     const locked = redline
-    // 自动抽取器（capture/pick/import）显式要求直接生效时，跳过 candidate 中间态。
-    if (ctx.autoAccept === true && status === 'candidate') status = 'active'
-    // capture 不叠信任门：显式指定 status 时直接采用（高置信 active / 低置信 candidate）。
-    if (source === 'capture' && ['active', 'candidate'].includes(input.status)) status = input.status
+    if (requireReview) {
+      // 自动抽取器（capture/pick/import）显式要求直接生效时，跳过 candidate 中间态。
+      if (ctx.autoAccept === true && status === 'candidate') status = 'active'
+      // capture 不叠信任门：显式指定 status 时直接采用（高置信 active / 低置信 candidate）。
+      if (source === 'capture' && ['active', 'candidate'].includes(input.status)) status = input.status
+    }
 
     const domain = normalizeDomain(input.domain ?? input.meta?.domain ?? inferDomain(`${title} ${content}`), 'other')
     const sensitivity = normalizeSensitivity(input.sensitivity ?? input.meta?.sensitivity, sensitivityForDomain(domain))
@@ -430,7 +434,7 @@ export class MemoryService {
     // 自动抽取来源（capture/pick/import）即便申请了 active，遇到否定/冲突、敏感域、主体不清时
     // 也必须退回 candidate，展示最小差异等人工复核；不会让旧记录降级（见下方冲突裁决）。
     let autoGuardReason = ''
-    if (status === 'active' && !human && (ctx.autoAccept || source === 'capture' || source === 'pick' || source === 'import')) {
+    if (requireReview && status === 'active' && !human && (ctx.autoAccept || source === 'capture' || source === 'pick' || source === 'import')) {
       if (contradictionSignals(`${title} ${content}`)) autoGuardReason = '含否定/纠正信号'
       else if (sensitivity === 'sensitive') autoGuardReason = '敏感域'
       else if (subject === 'unknown' || subject === 'assistant') autoGuardReason = '主体不清'

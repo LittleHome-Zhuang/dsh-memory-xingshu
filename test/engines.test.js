@@ -12,7 +12,7 @@ function makeService(extra = {}, nowRef = { value: Date.parse('2026-12-22T02:00:
   const dir = mkTmp()
   const service = new MemoryService({
     dataDir: dir,
-    entryConfig: { defaultScope: WS, ui: { enabled: false }, capture: { enabled: false }, ...extra },
+    entryConfig: { defaultScope: WS, ui: { enabled: false }, capture: { enabled: false }, writeGate: { requireReview: true }, ...extra },
     now: () => nowRef.value,
     startTimer: false,
   })
